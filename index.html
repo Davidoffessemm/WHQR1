@@ -7,21 +7,22 @@
   <style>
     :root { --red:#d92626; --blue:#2490d0; --yellow:#f9e925; }
     * { box-sizing: border-box; }
-    body { margin:0; font-family:'Segoe UI',Arial,sans-serif; background:#eef1f6; color:#1f2937;
-           padding-bottom:84px; }
+    [hidden] { display:none !important; }
+    body { margin:0; font-family:'Segoe UI',Arial,sans-serif; background:#eef1f6; color:#1f2937; }
+    body.in { padding-bottom:84px; }
     .stripe { height:6px;
       background:linear-gradient(90deg,var(--red) 0 34%,var(--yellow) 34% 67%,var(--blue) 67% 100%); }
     header { background:#fff; padding:10px 16px; display:flex; align-items:center;
              justify-content:space-between; gap:10px; box-shadow:0 2px 6px rgba(0,0,0,.08); }
-    header img { height:44px; max-width:60%; }
-    #userBtn { font-size:12px; padding:6px 10px; border-radius:16px; border:1px solid #cbd5e1;
-               background:#f8fafc; color:#334155; cursor:pointer; max-width:40%;
-               white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    header img { height:44px; max-width:55%; }
+    #userBox { display:flex; align-items:center; gap:8px; font-size:12px; color:#334155; max-width:45%; }
+    #userName { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    #signOut { width:auto; margin:0; padding:6px 10px; font-size:12px; border-radius:16px;
+               background:#f8fafc; color:#334155; border:1px solid #cbd5e1; }
     main { max-width:520px; margin:0 auto; padding:16px; }
     h2 { margin:4px 0 8px; color:var(--red); }
     .hint { color:#64748b; font-size:15px; margin:0 0 12px; }
-    .camera { background:#0c1018; border-radius:14px; overflow:hidden; aspect-ratio:1/1;
-              position:relative; }
+    .camera { background:#0c1018; border-radius:14px; overflow:hidden; aspect-ratio:1/1; position:relative; }
     video { width:100%; height:100%; object-fit:cover; display:block; }
     .frame { position:absolute; inset:18%; border:3px solid rgba(255,255,255,.85);
              border-radius:14px; pointer-events:none; }
@@ -34,12 +35,22 @@
              border-radius:10px; cursor:pointer; }
     button.primary { background:var(--red); color:#fff; border:0; }
     button.secondary { background:#fff; color:#0b6aa5; border:2px solid var(--blue); }
-    .card { background:#fff; border-radius:14px; padding:18px;
+    button:disabled { opacity:.6; cursor:wait; }
+    .card { background:#fff; border-radius:14px; padding:20px;
             box-shadow:0 4px 14px rgba(0,0,0,.08); border-top:4px solid var(--blue); }
+    .tabsel { display:flex; gap:8px; margin-bottom:6px; }
+    .tabsel button { margin:0; padding:10px; font-size:15px; background:#f1f5f9; color:#475569;
+                     border:1.5px solid #e2e8f0; }
+    .tabsel button.on { background:#fff; color:var(--red); border-color:var(--red); }
+    label { display:block; margin:14px 0 6px; font-size:12px; font-weight:700; color:#374151;
+            text-transform:uppercase; letter-spacing:.6px; }
+    input.f { width:100%; padding:13px 12px; font-size:17px; border:1.5px solid #d1d5db;
+              border-radius:8px; outline:none; }
+    input.f:focus { border-color:var(--blue); box-shadow:0 0 0 3px rgba(36,144,208,.2); }
+    #code, #rcode { text-transform:uppercase; }
     .row { display:flex; padding:9px 0; border-bottom:1px solid #eef0f3; gap:10px; }
     .row:last-child { border-bottom:0; }
-    .row b { width:34%; color:#475569; font-size:14px; text-transform:uppercase;
-             letter-spacing:.4px; }
+    .row b { width:34%; color:#475569; font-size:14px; text-transform:uppercase; letter-spacing:.4px; }
     .row span { flex:1; word-break:break-word; font-size:16px; }
     .empty { color:#64748b; text-align:center; padding:30px 10px; }
     .recent { margin-top:18px; }
@@ -61,12 +72,47 @@
   <div class="stripe"></div>
   <header>
     <img src="company-logo.png" alt="EssEmm Corporation" onerror="this.style.display='none'">
-    <button id="userBtn" title="Change user"></button>
+    <div id="userBox" hidden>
+      <span id="userName"></span>
+      <button id="signOut">Sign out</button>
+    </div>
   </header>
 
   <main>
-    <!-- ================= SCAN SCREEN ================= -->
-    <section id="scanScreen">
+    <!-- ============ LOGIN / CREATE ACCOUNT ============ -->
+    <section id="loginScreen">
+      <div class="card">
+        <div class="tabsel">
+          <button id="modeLogin" class="on">Sign in</button>
+          <button id="modeReg">Create account</button>
+        </div>
+
+        <div id="loginForm">
+          <label for="code">Employee code</label>
+          <input class="f" id="code" placeholder="e.g. EC172" autocomplete="username" autocapitalize="characters">
+          <label for="pw">Password</label>
+          <input class="f" id="pw" type="password" autocomplete="current-password">
+          <button class="primary" id="loginBtn">Sign in</button>
+        </div>
+
+        <div id="regForm" hidden>
+          <label for="rname">Full name</label>
+          <input class="f" id="rname" autocomplete="name">
+          <label for="rcode">Employee code</label>
+          <input class="f" id="rcode" placeholder="e.g. EC172" autocomplete="off" autocapitalize="characters">
+          <label for="rpw">Password (min 6 characters)</label>
+          <input class="f" id="rpw" type="password" autocomplete="new-password">
+          <label for="rpw2">Confirm password</label>
+          <input class="f" id="rpw2" type="password" autocomplete="new-password">
+          <button class="primary" id="regBtn">Create account</button>
+        </div>
+
+        <div id="loginMsg" class="msg err" hidden></div>
+      </div>
+    </section>
+
+    <!-- ============ SCAN ============ -->
+    <section id="scanScreen" hidden>
       <h2>Scan QR code</h2>
       <p class="hint">Point the camera at the QR code. The details are saved to the Google Sheet automatically.</p>
       <div class="camera">
@@ -79,7 +125,7 @@
       <input type="file" id="photoInput" accept="image/*" capture="environment" hidden>
     </section>
 
-    <!-- ================= DETAILS SCREEN ================= -->
+    <!-- ============ DETAILS ============ -->
     <section id="detailsScreen" hidden>
       <h2>Details</h2>
       <div id="lastCard"></div>
@@ -87,7 +133,7 @@
     </section>
   </main>
 
-  <nav>
+  <nav id="tabs" hidden>
     <button id="tabScan" class="active">
       <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v1M14 20h1M18 20h3v1"/></svg>
       Scan
@@ -102,37 +148,103 @@
   <script>
     // ============ SETTINGS ============
     // Web app URL from Apps Script: Deploy > Manage deployments (ends in /exec)
-    const SAVE_URL = 'https://script.google.com/macros/s/AKfycbzmxW1n409HoGpQZi7yLAuis7wX0prEiNstIcxDV1DqhIowRMuChGdzIUrw71biCUbrqg/exec';
+    const SAVE_URL = 'PASTE_THE_WEB_APP_URL_HERE';
 
-    // ============ HELPERS ============
     const $ = id => document.getElementById(id);
     const video = $('video');
     const work = document.createElement('canvas');
-    let stream = null, scanning = false, busy = false;
+    let stream = null, scanning = false, busy = false, user = null;
 
-    // ----- user (Scanned By) -----
-    function getUser() { return localStorage.getItem('qcUser') || ''; }
-    function askUser(force) {
-      let u = getUser();
-      if (!u || force) {
-        const entered = prompt('Enter your name and employee ID\n(e.g. David Sugirtharaj (EC172))', u);
-        if (entered && entered.trim()) { u = entered.trim(); localStorage.setItem('qcUser', u); }
-      }
-      $('userBtn').textContent = u ? u : 'Set user';
-      return u;
+    async function api(payload) {
+      const res = await fetch(SAVE_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload)
+      });
+      return res.json();
     }
-    $('userBtn').onclick = () => askUser(true);
 
-    // ----- history -----
+    // ============ LOGIN / REGISTER ============
+    function loadUser() {
+      try { return JSON.parse(localStorage.getItem('qcUser3') || 'null'); } catch (e) { return null; }
+    }
+    function loginMsg(type, text) {
+      const m = $('loginMsg'); m.hidden = false; m.className = 'msg ' + type; m.textContent = text;
+    }
+    function setMode(reg) {
+      $('loginForm').hidden = reg; $('regForm').hidden = !reg;
+      $('modeLogin').classList.toggle('on', !reg); $('modeReg').classList.toggle('on', reg);
+      $('loginMsg').hidden = true;
+    }
+    $('modeLogin').onclick = () => setMode(false);
+    $('modeReg').onclick = () => setMode(true);
+
+    function showLogin() {
+      stopScan(); user = null;
+      document.body.classList.remove('in');
+      $('loginScreen').hidden = false;
+      $('scanScreen').hidden = true; $('detailsScreen').hidden = true;
+      $('tabs').hidden = true; $('userBox').hidden = true;
+      $('pw').value = ''; setMode(false);
+    }
+    function showApp() {
+      document.body.classList.add('in');
+      $('loginScreen').hidden = true;
+      $('tabs').hidden = false; $('userBox').hidden = false;
+      $('userName').textContent = user.name + ' (' + user.code + ')';
+      renderDetails();
+      showTab('scan');
+    }
+    function checkUrl() {
+      if (SAVE_URL.indexOf('PASTE_') === 0) { loginMsg('err', 'SAVE_URL is not set in the scanner code.'); return false; }
+      return true;
+    }
+
+    $('loginBtn').onclick = async () => {
+      const code = $('code').value.trim().toUpperCase(), pw = $('pw').value;
+      if (!code || !pw) { loginMsg('err', 'Enter your employee code and password.'); return; }
+      if (!checkUrl()) return;
+      const btn = $('loginBtn'); btn.disabled = true; btn.textContent = 'Checking...'; $('loginMsg').hidden = true;
+      try {
+        const out = await api({ action: 'login', code: code, password: pw });
+        if (!out.ok) throw new Error(out.error || 'Sign-in failed');
+        user = { code: out.code, name: out.name, token: out.token };
+        localStorage.setItem('qcUser3', JSON.stringify(user));
+        showApp();
+      } catch (err) { loginMsg('err', String(err.message || err)); }
+      btn.disabled = false; btn.textContent = 'Sign in';
+    };
+
+    $('regBtn').onclick = async () => {
+      const name = $('rname').value.trim(), code = $('rcode').value.trim().toUpperCase();
+      const pw = $('rpw').value, pw2 = $('rpw2').value;
+      if (!name || !code || !pw) { loginMsg('err', 'Please fill in all the boxes.'); return; }
+      if (pw.length < 6) { loginMsg('err', 'Password must be at least 6 characters.'); return; }
+      if (pw !== pw2) { loginMsg('err', 'The two passwords do not match.'); return; }
+      if (!checkUrl()) return;
+      const btn = $('regBtn'); btn.disabled = true; btn.textContent = 'Creating...'; $('loginMsg').hidden = true;
+      try {
+        const out = await api({ action: 'register', name: name, code: code, password: pw });
+        if (!out.ok) throw new Error(out.error || 'Could not create the account');
+        $('code').value = code; $('rpw').value = ''; $('rpw2').value = '';
+        setMode(false);
+        loginMsg('ok', out.message);
+      } catch (err) { loginMsg('err', String(err.message || err)); }
+      btn.disabled = false; btn.textContent = 'Create account';
+    };
+    $('pw').addEventListener('keydown', e => { if (e.key === 'Enter') $('loginBtn').click(); });
+    $('signOut').onclick = () => { localStorage.removeItem('qcUser3'); showLogin(); };
+
+    // ============ HISTORY ============
     function getHistory() {
-      try { return JSON.parse(localStorage.getItem('qcHistory') || '[]'); } catch (e) { return []; }
+      try { return JSON.parse(localStorage.getItem('qcHistory3') || '[]'); } catch (e) { return []; }
     }
     function addHistory(rec) {
       const h = getHistory(); h.unshift(rec);
-      localStorage.setItem('qcHistory', JSON.stringify(h.slice(0, 20)));
+      localStorage.setItem('qcHistory3', JSON.stringify(h.slice(0, 20)));
     }
 
-    // ----- QR text -> fields -----
+    // ============ QR TEXT -> FIELDS ============
     function parseQr(text) {
       const get = label => {
         const m = String(text || '').match(new RegExp('^\\s*' + label + '\\s*:\\s*(.+)$', 'im'));
@@ -142,16 +254,12 @@
                qcNo: get('QC No\\.'), spec: get('Spec') };
     }
 
-    // ----- messages -----
-    function showMsg(type, text) {
-      const m = $('msg'); m.hidden = false; m.className = 'msg ' + type; m.textContent = text;
-    }
+    function showMsg(type, text) { const m = $('msg'); m.hidden = false; m.className = 'msg ' + type; m.textContent = text; }
     function hideMsg() { $('msg').hidden = true; }
 
     // ============ CAMERA ============
     async function startScan() {
-      hideMsg(); busy = false;
-      $('scanAgain').hidden = true;
+      hideMsg(); busy = false; $('scanAgain').hidden = true;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: { ideal: 'environment' } }, audio: false });
@@ -186,34 +294,22 @@
 
     // ============ HANDLE A SCANNED CODE ============
     async function handleCode(text) {
-      busy = true;
-      stopScan();
-      $('scanAgain').hidden = false;
-
+      busy = true; stopScan(); $('scanAgain').hidden = false;
       const d = parseQr(text);
       if (!d.product || !d.qcNo) {
         showMsg('err', 'This is not a QC QR code (Product / QC No. not found in it).\n\nThe camera read this from the code:\n' + text);
         return;
       }
-      if (SAVE_URL.indexOf('PASTE_') === 0) {
-        showMsg('err', 'SAVE_URL is not set in the scanner code.');
-        return;
-      }
-      d.scannedBy = askUser(true);
       showMsg('info', 'Saving to Google Sheet...');
       try {
-        const res = await fetch(SAVE_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify(d)
-        });
-        const out = await res.json();
+        const out = await api({ action: 'scan', code: user.code, token: user.token, ...d });
         if (!out.ok) throw new Error(out.error || 'Saving failed');
         addHistory({ ...d, time: new Date().toLocaleString('en-IN') });
         showMsg('ok', 'Saved to the Google Sheet.\n\nProduct: ' + d.product +
                       '\nQC No.: ' + d.qcNo + '\n\nOpen the Details tab to see everything.');
         renderDetails();
       } catch (err) {
+        if (String(err.message).indexOf('sign in again') >= 0) { localStorage.removeItem('qcUser3'); showLogin(); loginMsg('err', 'Your session ended. Please sign in again.'); return; }
         showMsg('err', 'Could not save. Check the internet connection and scan again.\n\n' + err.message);
       }
     }
@@ -221,8 +317,7 @@
     // ============ PHOTO FALLBACK ============
     $('photoBtn').onclick = () => $('photoInput').click();
     $('photoInput').onchange = e => {
-      const file = e.target.files[0];
-      e.target.value = '';
+      const file = e.target.files[0]; e.target.value = '';
       if (!file) return;
       stopScan();
       const img = new Image();
@@ -242,14 +337,13 @@
     };
     $('scanAgain').onclick = startScan;
 
-    // ============ DETAILS SCREEN ============
+    // ============ DETAILS ============
     function esc(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; }
     function renderDetails() {
       const h = getHistory();
       if (!h.length) {
         $('lastCard').innerHTML = '<div class="card empty">No scans yet. Scan a QR code first.</div>';
-        $('recent').innerHTML = '';
-        return;
+        $('recent').innerHTML = ''; return;
       }
       const r = h[0];
       $('lastCard').innerHTML = '<div class="card">' +
@@ -258,8 +352,7 @@
         '<div class="row"><b>QC No.</b><span>' + esc(r.qcNo) + '</span></div>' +
         '<div class="row"><b>Spec</b><span>' + esc(r.spec) + '</span></div>' +
         '<div class="row"><b>ID</b><span>' + esc(r.id) + '</span></div>' +
-        '<div class="row"><b>Scanned</b><span>' + esc(r.time) + '</span></div>' +
-        '</div>';
+        '<div class="row"><b>Scanned</b><span>' + esc(r.time) + '</span></div></div>';
       $('recent').innerHTML = h.length > 1
         ? '<h3>Earlier scans on this phone</h3>' + h.slice(1).map(x =>
             '<div class="item"><b>' + esc(x.product) + '</b> · ' + esc(x.qcNo) +
@@ -270,19 +363,17 @@
     // ============ TABS ============
     function showTab(name) {
       const scan = name === 'scan';
-      $('scanScreen').hidden = !scan;
-      $('detailsScreen').hidden = scan;
+      $('scanScreen').hidden = !scan; $('detailsScreen').hidden = scan;
       $('tabScan').classList.toggle('active', scan);
       $('tabDetails').classList.toggle('active', !scan);
-      if (scan) { startScan(); } else { stopScan(); renderDetails(); }
+      if (scan) startScan(); else { stopScan(); renderDetails(); }
     }
     $('tabScan').onclick = () => showTab('scan');
     $('tabDetails').onclick = () => showTab('details');
 
     // ============ START ============
-    askUser(false);
-    renderDetails();
-    startScan();
+    user = loadUser();
+    if (user) showApp(); else showLogin();
   </script>
 </body>
 </html>
