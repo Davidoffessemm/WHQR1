@@ -199,7 +199,7 @@
         showMsg('err', 'SAVE_URL is not set in the scanner code.');
         return;
       }
-      d.scannedBy = askUser(false);
+      d.scannedBy = askUser(true);
       showMsg('info', 'Saving to Google Sheet...');
       try {
         const res = await fetch(SAVE_URL, {
