@@ -38,10 +38,13 @@
     button:disabled { opacity:.6; cursor:wait; }
     .card { background:#fff; border-radius:14px; padding:20px;
             box-shadow:0 4px 14px rgba(0,0,0,.08); border-top:4px solid var(--blue); }
-    .tabsel { display:flex; gap:8px; margin-bottom:6px; }
-    .tabsel button { margin:0; padding:10px; font-size:15px; background:#f1f5f9; color:#475569;
-                     border:1.5px solid #e2e8f0; }
+    .tabsel, .modes { display:flex; gap:8px; margin-bottom:6px; }
+    .tabsel button, .modes button { margin:0; padding:10px; font-size:15px; background:#f1f5f9;
+                     color:#475569; border:1.5px solid #e2e8f0; }
     .tabsel button.on { background:#fff; color:var(--red); border-color:var(--red); }
+    .modes { margin:0 0 12px; }
+    .modes button { padding:13px; font-size:17px; }
+    .modes button.on { background:var(--red); color:#fff; border-color:var(--red); }
     label { display:block; margin:14px 0 6px; font-size:12px; font-weight:700; color:#374151;
             text-transform:uppercase; letter-spacing:.6px; }
     input.f { width:100%; padding:13px 12px; font-size:17px; border:1.5px solid #d1d5db;
@@ -107,6 +110,7 @@
           <button class="primary" id="regBtn">Create account</button>
         </div>
 
+        <button class="secondary" id="testBtn" type="button">Test connection</button>
         <div id="loginMsg" class="msg err" hidden></div>
       </div>
     </section>
@@ -114,7 +118,11 @@
     <!-- ============ SCAN ============ -->
     <section id="scanScreen" hidden>
       <h2>Scan QR code</h2>
-      <p class="hint">Point the camera at the QR code. The details are saved to the Google Sheet automatically.</p>
+      <div class="modes">
+        <button id="typeInward" class="on">Inward</button>
+        <button id="typeDespatch">Despatch</button>
+      </div>
+      <p class="hint">Choose Inward or Despatch, then point the camera at the QR code. The details are saved to that sheet automatically.</p>
       <div class="camera">
         <video id="video" playsinline muted></video>
         <div class="frame"></div>
@@ -154,14 +162,28 @@
     const video = $('video');
     const work = document.createElement('canvas');
     let stream = null, scanning = false, busy = false, user = null;
+    let scanType = localStorage.getItem('qcScanType') === 'Despatch' ? 'Despatch' : 'Inward';
 
     async function api(payload) {
-      const res = await fetch(SAVE_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(payload)
-      });
-      return res.json();
+      let res;
+      try {
+        res = await fetch(SAVE_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload),
+          redirect: 'follow'
+        });
+      } catch (e) {
+        throw new Error('Cannot reach the server. The Apps Script web app is not open to this page. ' +
+          'Set "Who has access" to Anyone, deploy a new version, and use the /exec link.');
+      }
+      const text = await res.text();
+      try {
+        return JSON.parse(text);
+      } catch (e) {
+        throw new Error('The server returned a web page instead of data. The web app is asking for a sign-in, ' +
+          'or this is an old deployment. Deploy a new version with access set to Anyone.');
+      }
     }
 
     // ============ LOGIN / REGISTER ============
@@ -195,15 +217,10 @@
       renderDetails();
       showTab('scan');
     }
-    function checkUrl() {
-      if (SAVE_URL.indexOf('PASTE_') === 0) { loginMsg('err', 'SAVE_URL is not set in the scanner code.'); return false; }
-      return true;
-    }
 
     $('loginBtn').onclick = async () => {
       const code = $('code').value.trim().toUpperCase(), pw = $('pw').value;
       if (!code || !pw) { loginMsg('err', 'Enter your employee code and password.'); return; }
-      if (!checkUrl()) return;
       const btn = $('loginBtn'); btn.disabled = true; btn.textContent = 'Checking...'; $('loginMsg').hidden = true;
       try {
         const out = await api({ action: 'login', code: code, password: pw });
@@ -221,7 +238,6 @@
       if (!name || !code || !pw) { loginMsg('err', 'Please fill in all the boxes.'); return; }
       if (pw.length < 6) { loginMsg('err', 'Password must be at least 6 characters.'); return; }
       if (pw !== pw2) { loginMsg('err', 'The two passwords do not match.'); return; }
-      if (!checkUrl()) return;
       const btn = $('regBtn'); btn.disabled = true; btn.textContent = 'Creating...'; $('loginMsg').hidden = true;
       try {
         const out = await api({ action: 'register', name: name, code: code, password: pw });
@@ -232,8 +248,28 @@
       } catch (err) { loginMsg('err', String(err.message || err)); }
       btn.disabled = false; btn.textContent = 'Create account';
     };
+
+    $('testBtn').onclick = async () => {
+      loginMsg('info', 'Testing the connection...');
+      try {
+        const out = await api({ action: 'ping' });
+        if (out.ok) loginMsg('ok', 'Connected. The server is reachable.');
+        else loginMsg('err', out.error || 'The server replied, but not as expected. Redeploy Code.gs.');
+      } catch (err) { loginMsg('err', err.message); }
+    };
     $('pw').addEventListener('keydown', e => { if (e.key === 'Enter') $('loginBtn').click(); });
     $('signOut').onclick = () => { localStorage.removeItem('qcUser3'); showLogin(); };
+
+    // ============ INWARD / DESPATCH SWITCH ============
+    function setType(t) {
+      scanType = t;
+      localStorage.setItem('qcScanType', t);
+      $('typeInward').classList.toggle('on', t === 'Inward');
+      $('typeDespatch').classList.toggle('on', t === 'Despatch');
+    }
+    $('typeInward').onclick = () => setType('Inward');
+    $('typeDespatch').onclick = () => setType('Despatch');
+    setType(scanType);
 
     // ============ HISTORY ============
     function getHistory() {
@@ -300,12 +336,13 @@
         showMsg('err', 'This is not a QC QR code (Product / QC No. not found in it).\n\nThe camera read this from the code:\n' + text);
         return;
       }
-      showMsg('info', 'Saving to Google Sheet...');
+      const type = scanType;
+      showMsg('info', 'Saving to the ' + type + ' sheet...');
       try {
-        const out = await api({ action: 'scan', code: user.code, token: user.token, ...d });
+        const out = await api({ action: 'scan', type: type, code: user.code, token: user.token, ...d });
         if (!out.ok) throw new Error(out.error || 'Saving failed');
-        addHistory({ ...d, time: new Date().toLocaleString('en-IN') });
-        showMsg('ok', 'Saved to the Google Sheet.\n\nProduct: ' + d.product +
+        addHistory({ ...d, type: type, time: new Date().toLocaleString('en-IN') });
+        showMsg('ok', 'Saved to the ' + type + ' sheet.\n\nProduct: ' + d.product +
                       '\nQC No.: ' + d.qcNo + '\n\nOpen the Details tab to see everything.');
         renderDetails();
       } catch (err) {
@@ -347,6 +384,7 @@
       }
       const r = h[0];
       $('lastCard').innerHTML = '<div class="card">' +
+        '<div class="row"><b>Sheet</b><span>' + esc(r.type || 'Inward') + '</span></div>' +
         '<div class="row"><b>Product</b><span>' + esc(r.product) + '</span></div>' +
         '<div class="row"><b>Model</b><span>' + esc(r.model) + '</span></div>' +
         '<div class="row"><b>QC No.</b><span>' + esc(r.qcNo) + '</span></div>' +
@@ -356,7 +394,7 @@
       $('recent').innerHTML = h.length > 1
         ? '<h3>Earlier scans on this phone</h3>' + h.slice(1).map(x =>
             '<div class="item"><b>' + esc(x.product) + '</b> · ' + esc(x.qcNo) +
-            '<small>' + esc(x.model) + ' · ' + esc(x.time) + '</small></div>').join('')
+            '<small>' + esc(x.type || 'Inward') + ' · ' + esc(x.model) + ' · ' + esc(x.time) + '</small></div>').join('')
         : '';
     }
 
