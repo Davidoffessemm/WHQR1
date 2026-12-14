@@ -47,9 +47,9 @@
     input.f { width:100%; padding:13px 12px; font-size:17px; border:1.5px solid #d1d5db;
               border-radius:8px; outline:none; }
     input.f:focus { border-color:var(--blue); box-shadow:0 0 0 3px rgba(36,144,208,.2); }
-    #code, #rcode, #oaNo { text-transform:uppercase; }
-    #oaBox { margin-top:12px; border-top-color:var(--red); }
-    #oaBox label { margin-top:0; }
+    #code, #rcode, #extraNo { text-transform:uppercase; }
+    #extraBox { margin-top:12px; border-top-color:var(--red); }
+    #extraBox label { margin-top:0; }
 
     /* ---------- Menu ---------- */
     .menu .big { padding:26px 16px; font-size:22px; margin-top:16px; border-radius:14px;
@@ -163,10 +163,10 @@
         <div id="resStatus" class="msg info"></div>
         <div id="resCard" class="card"></div>
 
-        <!-- OA number (Despatch only) -->
-        <div id="oaBox" class="card" hidden>
-          <label for="oaNo">OA No.</label>
-          <input class="f" id="oaNo" placeholder="Enter the OA number" autocomplete="off" autocapitalize="characters">
+        <!-- Extra number: Serial No. (Inward) or OA No. (Despatch) -->
+        <div id="extraBox" class="card" hidden>
+          <label for="extraNo" id="extraLabel">Serial No.</label>
+          <input class="f" id="extraNo" placeholder="" autocomplete="off" autocapitalize="characters">
         </div>
 
         <div id="confirmBar" hidden>
@@ -208,9 +208,12 @@
     // Sheets that ask for a confirmation before saving
     const CONFIRM_TYPES = ['Inward', 'Despatch'];
 
-    // Sheets that ask for an OA number before saving
-    const OA_TYPES = ['Despatch'];
-    const OA_REQUIRED = true;      // false = the OA number can be left empty
+    // The extra number typed before saving: Serial No. for Inward, OA No. for Despatch
+    // required: false = the box can be left empty
+    const EXTRA = {
+      Inward:   { field: 'serialNo', label: 'Serial No.', required: true },
+      Despatch: { field: 'oaNo',     label: 'OA No.',     required: true }
+    };
 
     // Sheets where the camera reopens by itself after a successful save
     const AUTO_RESCAN_TYPES = ['Inward', 'Despatch'];
@@ -366,6 +369,12 @@
     function showMsg(type, text) { const m = $('msg'); m.hidden = false; m.className = 'msg ' + type; m.textContent = text; }
     function hideMsg() { $('msg').hidden = true; }
 
+    // Rows for the Serial No. / OA No. when they have been entered
+    function extraRows(d) {
+      return (d.serialNo ? '<div class="row"><b>Serial No.</b><span>' + esc(d.serialNo) + '</span></div>' : '') +
+             (d.oaNo ? '<div class="row"><b>OA No.</b><span>' + esc(d.oaNo) + '</span></div>' : '');
+    }
+
     // ============ RESULT CARD (same page) ============
     function showResult(d, sheet, time, kind, statusText) {
       $('cameraBox').hidden = true;
@@ -380,7 +389,7 @@
         '<div class="row"><b>Model</b><span>' + esc(d.model) + '</span></div>' +
         '<div class="row"><b>QC No.</b><span>' + esc(d.qcNo) + '</span></div>' +
         '<div class="row"><b>Spec</b><span>' + esc(d.spec) + '</span></div>' +
-        (d.oaNo ? '<div class="row"><b>OA No.</b><span>' + esc(d.oaNo) + '</span></div>' : '') +
+        extraRows(d) +
         '<div class="row"><b>ID</b><span>' + esc(d.id) + '</span></div>' +
         '<div class="row"><b>Scanned by</b><span>' + esc(user ? user.name + ' (' + user.code + ')' : '') + '</span></div>' +
         '<div class="row"><b>Scanned</b><span>' + esc(time) + '</span></div>';
@@ -392,7 +401,7 @@
       hideMsg(); busy = false; pending = null;
       $('result').hidden = true;
       $('confirmBar').hidden = true;
-      $('oaBox').hidden = true; $('oaNo').value = '';
+      $('extraBox').hidden = true; $('extraNo').value = '';
       $('cameraBox').hidden = false;
       $('scanHint').hidden = false;
       $('scanAgain').hidden = true;
@@ -469,22 +478,28 @@
         return;
       }
       const type = scanType;
+      const ex = EXTRA[type];
       hideMsg();
 
-      if (CONFIRM_TYPES.indexOf(type) >= 0) {
-        // Show the details and wait for the user to confirm
+      // A sheet that needs an extra number always goes through the confirm step
+      if (CONFIRM_TYPES.indexOf(type) >= 0 || ex) {
         pending = { d: d, type: type };
-        const needOa = OA_TYPES.indexOf(type) >= 0;
         showResult(d, type, new Date().toLocaleString('en-IN'), 'info',
-          needOa ? 'Check the details, enter the OA No., then confirm. Nothing is recorded in the ' + type + ' sheet until you confirm.'
-                 : 'Check the details below. Nothing is recorded in the ' + type + ' sheet until you confirm.');
-        $('oaNo').value = '';
-        $('oaBox').hidden = !needOa;
+          ex ? 'Check the details, enter the ' + ex.label + ', then confirm. Nothing is recorded in the ' + type + ' sheet until you confirm.'
+             : 'Check the details below. Nothing is recorded in the ' + type + ' sheet until you confirm.');
+        $('extraNo').value = '';
+        if (ex) {
+          $('extraLabel').textContent = ex.label;
+          $('extraNo').placeholder = 'Enter the ' + ex.label;
+          $('extraBox').hidden = false;
+        } else {
+          $('extraBox').hidden = true;
+        }
         $('confirmBtn').disabled = false;
         $('confirmBtn').textContent = 'Confirm and save to ' + type;
         $('confirmBar').hidden = false;
         $('scanAgain').hidden = true;
-        if (needOa) $('oaNo').focus();
+        if (ex) $('extraNo').focus();
         return;
       }
       await saveScan(d, type, new Date().toLocaleString('en-IN'));
@@ -493,25 +508,26 @@
     $('confirmBtn').onclick = async () => {
       if (!pending) return;
       const p = pending;
-      let oa = '';
-      if (OA_TYPES.indexOf(p.type) >= 0) {
-        oa = $('oaNo').value.trim().toUpperCase();
-        if (OA_REQUIRED && !oa) {
+      const ex = EXTRA[p.type];
+      let extra = '';
+      if (ex) {
+        extra = $('extraNo').value.trim().toUpperCase();
+        if (ex.required && !extra) {
           const st = $('resStatus');
           st.className = 'msg err';
-          st.textContent = 'Enter the OA No. before confirming.';
-          $('oaNo').focus();
+          st.textContent = 'Enter the ' + ex.label + ' before confirming.';
+          $('extraNo').focus();
           return;                       // stay on this screen, nothing is saved
         }
       }
       pending = null;
       $('confirmBtn').disabled = true;
       $('confirmBar').hidden = true;
-      $('oaBox').hidden = true;
-      const d2 = oa ? { ...p.d, oaNo: oa } : p.d;
+      $('extraBox').hidden = true;
+      const d2 = (ex && extra) ? { ...p.d, [ex.field]: extra } : p.d;
       await saveScan(d2, p.type, new Date().toLocaleString('en-IN'));
     };
-    $('oaNo').addEventListener('keydown', e => { if (e.key === 'Enter') $('confirmBtn').click(); });
+    $('extraNo').addEventListener('keydown', e => { if (e.key === 'Enter') $('confirmBtn').click(); });
     $('cancelBtn').onclick = () => { pending = null; $('confirmBar').hidden = true; startScan(); };
 
     // ============ PHOTO FALLBACK ============
@@ -551,13 +567,14 @@
         '<div class="row"><b>Model</b><span>' + esc(r.model) + '</span></div>' +
         '<div class="row"><b>QC No.</b><span>' + esc(r.qcNo) + '</span></div>' +
         '<div class="row"><b>Spec</b><span>' + esc(r.spec) + '</span></div>' +
-        (r.oaNo ? '<div class="row"><b>OA No.</b><span>' + esc(r.oaNo) + '</span></div>' : '') +
+        extraRows(r) +
         '<div class="row"><b>ID</b><span>' + esc(r.id) + '</span></div>' +
         '<div class="row"><b>Scanned</b><span>' + esc(r.time) + '</span></div></div>';
       $('recent').innerHTML = h.length > 1
         ? '<h3>Earlier scans on this phone</h3>' + h.slice(1).map(x =>
             '<div class="item"><b>' + esc(x.product) + '</b> · ' + esc(x.qcNo) +
-            '<small>' + esc(x.type || 'Inward') + (x.oaNo ? ' · OA ' + esc(x.oaNo) : '') +
+            '<small>' + esc(x.type || 'Inward') +
+            (x.serialNo ? ' · S/N ' + esc(x.serialNo) : '') + (x.oaNo ? ' · OA ' + esc(x.oaNo) : '') +
             ' · ' + esc(x.model) + ' · ' + esc(x.time) + '</small></div>').join('')
         : '';
     }
