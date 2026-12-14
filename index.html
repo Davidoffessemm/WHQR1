@@ -47,7 +47,9 @@
     input.f { width:100%; padding:13px 12px; font-size:17px; border:1.5px solid #d1d5db;
               border-radius:8px; outline:none; }
     input.f:focus { border-color:var(--blue); box-shadow:0 0 0 3px rgba(36,144,208,.2); }
-    #code, #rcode { text-transform:uppercase; }
+    #code, #rcode, #oaNo { text-transform:uppercase; }
+    #oaBox { margin-top:12px; border-top-color:var(--red); }
+    #oaBox label { margin-top:0; }
 
     /* ---------- Menu ---------- */
     .menu .big { padding:26px 16px; font-size:22px; margin-top:16px; border-radius:14px;
@@ -160,6 +162,13 @@
       <div id="result" hidden>
         <div id="resStatus" class="msg info"></div>
         <div id="resCard" class="card"></div>
+
+        <!-- OA number (Despatch only) -->
+        <div id="oaBox" class="card" hidden>
+          <label for="oaNo">OA No.</label>
+          <input class="f" id="oaNo" placeholder="Enter the OA number" autocomplete="off" autocapitalize="characters">
+        </div>
+
         <div id="confirmBar" hidden>
           <button class="primary" id="confirmBtn">Confirm and save</button>
           <button class="secondary" id="cancelBtn">Cancel</button>
@@ -198,6 +207,10 @@
 
     // Sheets that ask for a confirmation before saving
     const CONFIRM_TYPES = ['Inward', 'Despatch'];
+
+    // Sheets that ask for an OA number before saving
+    const OA_TYPES = ['Despatch'];
+    const OA_REQUIRED = true;      // false = the OA number can be left empty
 
     // Sheets where the camera reopens by itself after a successful save
     const AUTO_RESCAN_TYPES = ['Inward', 'Despatch'];
@@ -367,6 +380,7 @@
         '<div class="row"><b>Model</b><span>' + esc(d.model) + '</span></div>' +
         '<div class="row"><b>QC No.</b><span>' + esc(d.qcNo) + '</span></div>' +
         '<div class="row"><b>Spec</b><span>' + esc(d.spec) + '</span></div>' +
+        (d.oaNo ? '<div class="row"><b>OA No.</b><span>' + esc(d.oaNo) + '</span></div>' : '') +
         '<div class="row"><b>ID</b><span>' + esc(d.id) + '</span></div>' +
         '<div class="row"><b>Scanned by</b><span>' + esc(user ? user.name + ' (' + user.code + ')' : '') + '</span></div>' +
         '<div class="row"><b>Scanned</b><span>' + esc(time) + '</span></div>';
@@ -378,6 +392,7 @@
       hideMsg(); busy = false; pending = null;
       $('result').hidden = true;
       $('confirmBar').hidden = true;
+      $('oaBox').hidden = true; $('oaNo').value = '';
       $('cameraBox').hidden = false;
       $('scanHint').hidden = false;
       $('scanAgain').hidden = true;
@@ -459,12 +474,17 @@
       if (CONFIRM_TYPES.indexOf(type) >= 0) {
         // Show the details and wait for the user to confirm
         pending = { d: d, type: type };
+        const needOa = OA_TYPES.indexOf(type) >= 0;
         showResult(d, type, new Date().toLocaleString('en-IN'), 'info',
-          'Check the details below. Nothing is recorded in the ' + type + ' sheet until you confirm.');
+          needOa ? 'Check the details, enter the OA No., then confirm. Nothing is recorded in the ' + type + ' sheet until you confirm.'
+                 : 'Check the details below. Nothing is recorded in the ' + type + ' sheet until you confirm.');
+        $('oaNo').value = '';
+        $('oaBox').hidden = !needOa;
         $('confirmBtn').disabled = false;
         $('confirmBtn').textContent = 'Confirm and save to ' + type;
         $('confirmBar').hidden = false;
         $('scanAgain').hidden = true;
+        if (needOa) $('oaNo').focus();
         return;
       }
       await saveScan(d, type, new Date().toLocaleString('en-IN'));
@@ -472,11 +492,26 @@
 
     $('confirmBtn').onclick = async () => {
       if (!pending) return;
-      const p = pending; pending = null;
+      const p = pending;
+      let oa = '';
+      if (OA_TYPES.indexOf(p.type) >= 0) {
+        oa = $('oaNo').value.trim().toUpperCase();
+        if (OA_REQUIRED && !oa) {
+          const st = $('resStatus');
+          st.className = 'msg err';
+          st.textContent = 'Enter the OA No. before confirming.';
+          $('oaNo').focus();
+          return;                       // stay on this screen, nothing is saved
+        }
+      }
+      pending = null;
       $('confirmBtn').disabled = true;
       $('confirmBar').hidden = true;
-      await saveScan(p.d, p.type, new Date().toLocaleString('en-IN'));
+      $('oaBox').hidden = true;
+      const d2 = oa ? { ...p.d, oaNo: oa } : p.d;
+      await saveScan(d2, p.type, new Date().toLocaleString('en-IN'));
     };
+    $('oaNo').addEventListener('keydown', e => { if (e.key === 'Enter') $('confirmBtn').click(); });
     $('cancelBtn').onclick = () => { pending = null; $('confirmBar').hidden = true; startScan(); };
 
     // ============ PHOTO FALLBACK ============
@@ -516,12 +551,14 @@
         '<div class="row"><b>Model</b><span>' + esc(r.model) + '</span></div>' +
         '<div class="row"><b>QC No.</b><span>' + esc(r.qcNo) + '</span></div>' +
         '<div class="row"><b>Spec</b><span>' + esc(r.spec) + '</span></div>' +
+        (r.oaNo ? '<div class="row"><b>OA No.</b><span>' + esc(r.oaNo) + '</span></div>' : '') +
         '<div class="row"><b>ID</b><span>' + esc(r.id) + '</span></div>' +
         '<div class="row"><b>Scanned</b><span>' + esc(r.time) + '</span></div></div>';
       $('recent').innerHTML = h.length > 1
         ? '<h3>Earlier scans on this phone</h3>' + h.slice(1).map(x =>
             '<div class="item"><b>' + esc(x.product) + '</b> · ' + esc(x.qcNo) +
-            '<small>' + esc(x.type || 'Inward') + ' · ' + esc(x.model) + ' · ' + esc(x.time) + '</small></div>').join('')
+            '<small>' + esc(x.type || 'Inward') + (x.oaNo ? ' · OA ' + esc(x.oaNo) : '') +
+            ' · ' + esc(x.model) + ' · ' + esc(x.time) + '</small></div>').join('')
         : '';
     }
 
