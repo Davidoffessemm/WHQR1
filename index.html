@@ -38,19 +38,35 @@
     button:disabled { opacity:.6; cursor:wait; }
     .card { background:#fff; border-radius:14px; padding:20px;
             box-shadow:0 4px 14px rgba(0,0,0,.08); border-top:4px solid var(--blue); }
-    .tabsel, .modes { display:flex; gap:8px; margin-bottom:6px; }
-    .tabsel button, .modes button { margin:0; padding:10px; font-size:15px; background:#f1f5f9;
+    .tabsel { display:flex; gap:8px; margin-bottom:6px; }
+    .tabsel button { margin:0; padding:10px; font-size:15px; background:#f1f5f9;
                      color:#475569; border:1.5px solid #e2e8f0; }
     .tabsel button.on { background:#fff; color:var(--red); border-color:var(--red); }
-    .modes { margin:0 0 12px; }
-    .modes button { padding:13px; font-size:17px; }
-    .modes button.on { background:var(--red); color:#fff; border-color:var(--red); }
     label { display:block; margin:14px 0 6px; font-size:12px; font-weight:700; color:#374151;
             text-transform:uppercase; letter-spacing:.6px; }
     input.f { width:100%; padding:13px 12px; font-size:17px; border:1.5px solid #d1d5db;
               border-radius:8px; outline:none; }
     input.f:focus { border-color:var(--blue); box-shadow:0 0 0 3px rgba(36,144,208,.2); }
     #code, #rcode { text-transform:uppercase; }
+
+    /* ---------- Menu ---------- */
+    .menu .big { padding:26px 16px; font-size:22px; margin-top:16px; border-radius:14px;
+                 box-shadow:0 4px 14px rgba(0,0,0,.1); }
+    .menu .big small { display:block; font-size:14px; font-weight:400; opacity:.9; margin-top:4px; }
+    .menu .big.inward  { background:var(--red); color:#fff; border:0; }
+    .menu .big.despatch { background:var(--blue); color:#fff; border:0; }
+    .menu .big.cancel { background:#fff; color:#475569; border:2px solid #cbd5e1; padding:16px;
+                        font-size:18px; box-shadow:none; }
+
+    /* ---------- Scan screen header ---------- */
+    .scanHead { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:8px; }
+    .scanHead h2 { margin:0; }
+    .badge { display:inline-block; padding:4px 12px; border-radius:14px; color:#fff; font-size:14px;
+             font-weight:700; vertical-align:middle; margin-left:8px; }
+    .badge.Inward { background:var(--red); }
+    .badge.Despatch { background:var(--blue); }
+    #backMenu { width:auto; margin:0; padding:8px 14px; font-size:15px; }
+
     .row { display:flex; padding:9px 0; border-bottom:1px solid #eef0f3; gap:10px; }
     .row:last-child { border-bottom:0; }
     .row b { width:34%; color:#475569; font-size:14px; text-transform:uppercase; letter-spacing:.4px; }
@@ -116,14 +132,22 @@
       </div>
     </section>
 
+    <!-- ============ MENU: choose Inward / Despatch ============ -->
+    <section id="menuScreen" class="menu" hidden>
+      <h2>What do you want to scan?</h2>
+      <p class="hint">Choose one. The scanner will open for that sheet only.</p>
+      <button class="big inward" id="chooseInward">Inward<small>Save scans to the Inward sheet</small></button>
+      <button class="big despatch" id="chooseDespatch">Despatch<small>Save scans to the Despatch sheet</small></button>
+      <button class="big cancel" id="chooseCancel">Cancel</button>
+    </section>
+
     <!-- ============ SCAN ============ -->
     <section id="scanScreen" hidden>
-      <h2>Scan QR code</h2>
-      <div class="modes">
-        <button id="typeInward" class="on">Inward</button>
-        <button id="typeDespatch">Despatch</button>
+      <div class="scanHead">
+        <h2>Scan<span id="typeBadge" class="badge"></span></h2>
+        <button class="secondary" id="backMenu">Back to menu</button>
       </div>
-      <p class="hint" id="scanHint">Choose Inward or Despatch, then point the camera at the QR code. Check the details and tap Confirm to save. The scanner then opens again for the next QR code.</p>
+      <p class="hint" id="scanHint">Point the camera at the QR code. Check the details and tap Confirm to save. The scanner then opens again for the next QR code.</p>
 
       <div id="cameraBox" class="camera">
         <video id="video" playsinline muted></video>
@@ -183,7 +207,7 @@
     const video = $('video');
     const work = document.createElement('canvas');
     let stream = null, scanning = false, busy = false, user = null, pending = null, rescanTimer = null;
-    let scanType = localStorage.getItem('qcScanType') === 'Despatch' ? 'Despatch' : 'Inward';
+    let scanType = null;   // "Inward" or "Despatch", chosen on the menu page
 
     async function api(payload) {
       let res;
@@ -222,22 +246,26 @@
     $('modeLogin').onclick = () => setMode(false);
     $('modeReg').onclick = () => setMode(true);
 
+    function hideAllScreens() {
+      $('loginScreen').hidden = true; $('menuScreen').hidden = true;
+      $('scanScreen').hidden = true; $('detailsScreen').hidden = true;
+    }
+
     function showLogin() {
-      stopScan(); user = null; pending = null;
+      stopScan(); user = null; pending = null; scanType = null;
       if (rescanTimer) { clearTimeout(rescanTimer); rescanTimer = null; }
       document.body.classList.remove('in');
+      hideAllScreens();
       $('loginScreen').hidden = false;
-      $('scanScreen').hidden = true; $('detailsScreen').hidden = true;
       $('tabs').hidden = true; $('userBox').hidden = true;
       $('pw').value = ''; setMode(false);
     }
     function showApp() {
       document.body.classList.add('in');
-      $('loginScreen').hidden = true;
       $('tabs').hidden = false; $('userBox').hidden = false;
       $('userName').textContent = user.name + ' (' + user.code + ')';
       renderDetails();
-      showTab('scan');
+      showMenu();
     }
 
     $('loginBtn').onclick = async () => {
@@ -282,16 +310,25 @@
     $('pw').addEventListener('keydown', e => { if (e.key === 'Enter') $('loginBtn').click(); });
     $('signOut').onclick = () => { localStorage.removeItem('qcUser3'); showLogin(); };
 
-    // ============ INWARD / DESPATCH SWITCH ============
-    function setType(t) {
-      scanType = t;
-      localStorage.setItem('qcScanType', t);
-      $('typeInward').classList.toggle('on', t === 'Inward');
-      $('typeDespatch').classList.toggle('on', t === 'Despatch');
+    // ============ MENU: choose Inward / Despatch ============
+    function showMenu() {
+      stopScan(); pending = null; scanType = null;
+      if (rescanTimer) { clearTimeout(rescanTimer); rescanTimer = null; }
+      hideAllScreens();
+      $('menuScreen').hidden = false;
+      $('tabScan').classList.add('active'); $('tabDetails').classList.remove('active');
     }
-    $('typeInward').onclick = () => setType('Inward');
-    $('typeDespatch').onclick = () => setType('Despatch');
-    setType(scanType);
+    function chooseType(t) {
+      scanType = t;
+      const b = $('typeBadge');
+      b.textContent = t; b.className = 'badge ' + t;
+      showTab('scan');
+    }
+    $('chooseInward').onclick = () => chooseType('Inward');
+    $('chooseDespatch').onclick = () => chooseType('Despatch');
+    // Cancel leaves without scanning: signs out and returns to the sign-in page
+    $('chooseCancel').onclick = () => { localStorage.removeItem('qcUser3'); showLogin(); };
+    $('backMenu').onclick = showMenu;
 
     // ============ HISTORY ============
     function getHistory() {
@@ -395,7 +432,7 @@
           $('resStatus').textContent += ' Opening the scanner...';
           rescanTimer = setTimeout(() => {
             rescanTimer = null;
-            if (user && !$('scanScreen').hidden) startScan();
+            if (user && scanType && !$('scanScreen').hidden) startScan();
           }, AUTO_RESCAN_DELAY);
         }
       } catch (err) {
@@ -490,11 +527,20 @@
 
     // ============ TABS ============
     function showTab(name) {
-      const scan = name === 'scan';
-      $('scanScreen').hidden = !scan; $('detailsScreen').hidden = scan;
-      $('tabScan').classList.toggle('active', scan);
-      $('tabDetails').classList.toggle('active', !scan);
-      if (scan) startScan(); else { stopScan(); renderDetails(); }
+      if (name === 'scan') {
+        if (!scanType) { showMenu(); return; }          // no sheet chosen yet: show the menu
+        hideAllScreens();
+        $('scanScreen').hidden = false;
+        $('tabScan').classList.add('active'); $('tabDetails').classList.remove('active');
+        startScan();
+      } else {
+        stopScan();
+        if (rescanTimer) { clearTimeout(rescanTimer); rescanTimer = null; }
+        hideAllScreens();
+        $('detailsScreen').hidden = false;
+        $('tabScan').classList.remove('active'); $('tabDetails').classList.add('active');
+        renderDetails();
+      }
     }
     $('tabScan').onclick = () => showTab('scan');
     $('tabDetails').onclick = () => showTab('details');
