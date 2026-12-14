@@ -123,7 +123,7 @@
         <button id="typeInward" class="on">Inward</button>
         <button id="typeDespatch">Despatch</button>
       </div>
-      <p class="hint" id="scanHint">Choose Inward or Despatch, then point the camera at the QR code. Inward scans save automatically. Despatch scans ask you to confirm first.</p>
+      <p class="hint" id="scanHint">Choose Inward or Despatch, then point the camera at the QR code. Check the details and tap Confirm to save. The scanner then opens again for the next QR code.</p>
 
       <div id="cameraBox" class="camera">
         <video id="video" playsinline muted></video>
@@ -137,7 +137,7 @@
         <div id="resStatus" class="msg info"></div>
         <div id="resCard" class="card"></div>
         <div id="confirmBar" hidden>
-          <button class="primary" id="confirmBtn">Confirm and save to Despatch</button>
+          <button class="primary" id="confirmBtn">Confirm and save</button>
           <button class="secondary" id="cancelBtn">Cancel</button>
         </div>
       </div>
@@ -175,10 +175,14 @@
     // Sheets that ask for a confirmation before saving
     const CONFIRM_TYPES = ['Inward', 'Despatch'];
 
+    // Sheets where the camera reopens by itself after a successful save
+    const AUTO_RESCAN_TYPES = ['Inward', 'Despatch'];
+    const AUTO_RESCAN_DELAY = 2000;   // milliseconds to show the "Saved" message first
+
     const $ = id => document.getElementById(id);
     const video = $('video');
     const work = document.createElement('canvas');
-    let stream = null, scanning = false, busy = false, user = null, pending = null;
+    let stream = null, scanning = false, busy = false, user = null, pending = null, rescanTimer = null;
     let scanType = localStorage.getItem('qcScanType') === 'Despatch' ? 'Despatch' : 'Inward';
 
     async function api(payload) {
@@ -220,6 +224,7 @@
 
     function showLogin() {
       stopScan(); user = null; pending = null;
+      if (rescanTimer) { clearTimeout(rescanTimer); rescanTimer = null; }
       document.body.classList.remove('in');
       $('loginScreen').hidden = false;
       $('scanScreen').hidden = true; $('detailsScreen').hidden = true;
@@ -332,6 +337,7 @@
 
     // ============ CAMERA ============
     async function startScan() {
+      if (rescanTimer) { clearTimeout(rescanTimer); rescanTimer = null; }
       hideMsg(); busy = false; pending = null;
       $('result').hidden = true;
       $('confirmBar').hidden = true;
@@ -383,6 +389,15 @@
           out.tab ? 'Saved to the ' + tab + ' sheet.'
                   : 'Saved. (The server did not say which sheet it used.)');
         renderDetails();
+
+        // Reopen the scanner automatically for the next QR
+        if (AUTO_RESCAN_TYPES.indexOf(type) >= 0) {
+          $('resStatus').textContent += ' Opening the scanner...';
+          rescanTimer = setTimeout(() => {
+            rescanTimer = null;
+            if (user && !$('scanScreen').hidden) startScan();
+          }, AUTO_RESCAN_DELAY);
+        }
       } catch (err) {
         if (String(err.message).indexOf('sign in again') >= 0) {
           localStorage.removeItem('qcUser3'); showLogin();
