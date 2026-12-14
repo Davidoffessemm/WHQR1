@@ -55,6 +55,7 @@
     .row:last-child { border-bottom:0; }
     .row b { width:34%; color:#475569; font-size:14px; text-transform:uppercase; letter-spacing:.4px; }
     .row span { flex:1; word-break:break-word; font-size:16px; }
+    #result .msg { margin-top:0; margin-bottom:12px; font-weight:600; }
     .empty { color:#64748b; text-align:center; padding:30px 10px; }
     .recent { margin-top:18px; }
     .recent h3 { margin:0 0 8px; font-size:15px; color:#475569; }
@@ -122,18 +123,31 @@
         <button id="typeInward" class="on">Inward</button>
         <button id="typeDespatch">Despatch</button>
       </div>
-      <p class="hint">Choose Inward or Despatch, then point the camera at the QR code. The details are saved to that sheet automatically.</p>
-      <div class="camera">
+      <p class="hint" id="scanHint">Choose Inward or Despatch, then point the camera at the QR code. Inward scans save automatically. Despatch scans ask you to confirm first.</p>
+
+      <div id="cameraBox" class="camera">
         <video id="video" playsinline muted></video>
         <div class="frame"></div>
       </div>
+
       <div id="msg" class="msg" hidden></div>
+
+      <!-- Details of the scanned QR, shown on this same page -->
+      <div id="result" hidden>
+        <div id="resStatus" class="msg info"></div>
+        <div id="resCard" class="card"></div>
+        <div id="confirmBar" hidden>
+          <button class="primary" id="confirmBtn">Confirm and save to Despatch</button>
+          <button class="secondary" id="cancelBtn">Cancel</button>
+        </div>
+      </div>
+
       <button class="primary" id="scanAgain">Scan again</button>
       <button class="secondary" id="photoBtn">Take a photo of the QR code instead</button>
       <input type="file" id="photoInput" accept="image/*" capture="environment" hidden>
     </section>
 
-    <!-- ============ DETAILS ============ -->
+    <!-- ============ HISTORY ============ -->
     <section id="detailsScreen" hidden>
       <h2>Details</h2>
       <div id="lastCard"></div>
@@ -148,7 +162,7 @@
     </button>
     <button id="tabDetails">
       <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>
-      Details
+      History
     </button>
   </nav>
 
@@ -158,10 +172,13 @@
     // Web app URL from Apps Script: Deploy > Manage deployments (ends in /exec)
     const SAVE_URL = 'https://script.google.com/macros/s/AKfycbzqxSmQxy4Lygr402LqGcQDStpwV_ERTNf-sLyHqYLKgfz6iUONrspmVCYSXMVlMxgBjw/exec';
 
+    // Sheets that ask for a confirmation before saving
+    const CONFIRM_TYPES = ['Despatch'];
+
     const $ = id => document.getElementById(id);
     const video = $('video');
     const work = document.createElement('canvas');
-    let stream = null, scanning = false, busy = false, user = null;
+    let stream = null, scanning = false, busy = false, user = null, pending = null;
     let scanType = localStorage.getItem('qcScanType') === 'Despatch' ? 'Despatch' : 'Inward';
 
     async function api(payload) {
@@ -202,7 +219,7 @@
     $('modeReg').onclick = () => setMode(true);
 
     function showLogin() {
-      stopScan(); user = null;
+      stopScan(); user = null; pending = null;
       document.body.classList.remove('in');
       $('loginScreen').hidden = false;
       $('scanScreen').hidden = true; $('detailsScreen').hidden = true;
@@ -290,12 +307,37 @@
                qcNo: get('QC No\\.'), spec: get('Spec') };
     }
 
+    function esc(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; }
     function showMsg(type, text) { const m = $('msg'); m.hidden = false; m.className = 'msg ' + type; m.textContent = text; }
     function hideMsg() { $('msg').hidden = true; }
 
+    // ============ RESULT CARD (same page) ============
+    function showResult(d, sheet, time, kind, statusText) {
+      $('cameraBox').hidden = true;
+      $('scanHint').hidden = true;
+      $('result').hidden = false;
+      const st = $('resStatus');
+      st.className = 'msg ' + kind;
+      st.textContent = statusText;
+      $('resCard').innerHTML =
+        '<div class="row"><b>Sheet</b><span>' + esc(sheet) + '</span></div>' +
+        '<div class="row"><b>Product</b><span>' + esc(d.product) + '</span></div>' +
+        '<div class="row"><b>Model</b><span>' + esc(d.model) + '</span></div>' +
+        '<div class="row"><b>QC No.</b><span>' + esc(d.qcNo) + '</span></div>' +
+        '<div class="row"><b>Spec</b><span>' + esc(d.spec) + '</span></div>' +
+        '<div class="row"><b>ID</b><span>' + esc(d.id) + '</span></div>' +
+        '<div class="row"><b>Scanned by</b><span>' + esc(user ? user.name + ' (' + user.code + ')' : '') + '</span></div>' +
+        '<div class="row"><b>Scanned</b><span>' + esc(time) + '</span></div>';
+    }
+
     // ============ CAMERA ============
     async function startScan() {
-      hideMsg(); busy = false; $('scanAgain').hidden = true;
+      hideMsg(); busy = false; pending = null;
+      $('result').hidden = true;
+      $('confirmBar').hidden = true;
+      $('cameraBox').hidden = false;
+      $('scanHint').hidden = false;
+      $('scanAgain').hidden = true;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: { ideal: 'environment' } }, audio: false });
@@ -328,6 +370,29 @@
       requestAnimationFrame(tick);
     }
 
+    // ============ SAVE A SCAN ============
+    async function saveScan(d, type, time) {
+      showResult(d, type, time, 'info', 'Saving to the ' + type + ' sheet...');
+      $('scanAgain').hidden = true;
+      try {
+        const out = await api({ action: 'scan', type: type, code: user.code, token: user.token, ...d });
+        if (!out.ok) throw new Error(out.error || 'Saving failed');
+        const tab = out.tab || type;
+        addHistory({ ...d, type: tab, time: time });
+        showResult(d, tab, time, out.tab ? 'ok' : 'info',
+          out.tab ? 'Saved to the ' + tab + ' sheet.'
+                  : 'Saved. (The server did not say which sheet it used.)');
+        renderDetails();
+      } catch (err) {
+        if (String(err.message).indexOf('sign in again') >= 0) {
+          localStorage.removeItem('qcUser3'); showLogin();
+          loginMsg('err', 'Your session ended. Please sign in again.'); return;
+        }
+        showResult(d, type, time, 'err', 'NOT saved. ' + err.message);
+      }
+      $('scanAgain').hidden = false;
+    }
+
     // ============ HANDLE A SCANNED CODE ============
     async function handleCode(text) {
       busy = true; stopScan(); $('scanAgain').hidden = false;
@@ -337,19 +402,30 @@
         return;
       }
       const type = scanType;
-      showMsg('info', 'Saving to the ' + type + ' sheet...');
-      try {
-        const out = await api({ action: 'scan', type: type, code: user.code, token: user.token, ...d });
-        if (!out.ok) throw new Error(out.error || 'Saving failed');
-        addHistory({ ...d, type: type, time: new Date().toLocaleString('en-IN') });
-        showMsg('ok', 'Saved to the ' + type + ' sheet.\n\nProduct: ' + d.product +
-                      '\nQC No.: ' + d.qcNo + '\n\nOpen the Details tab to see everything.');
-        renderDetails();
-      } catch (err) {
-        if (String(err.message).indexOf('sign in again') >= 0) { localStorage.removeItem('qcUser3'); showLogin(); loginMsg('err', 'Your session ended. Please sign in again.'); return; }
-        showMsg('err', 'Could not save. Check the internet connection and scan again.\n\n' + err.message);
+      hideMsg();
+
+      if (CONFIRM_TYPES.indexOf(type) >= 0) {
+        // Show the details and wait for the user to confirm
+        pending = { d: d, type: type };
+        showResult(d, type, new Date().toLocaleString('en-IN'), 'info',
+          'Check the details below. Nothing is recorded in the ' + type + ' sheet until you confirm.');
+        $('confirmBtn').disabled = false;
+        $('confirmBtn').textContent = 'Confirm and save to ' + type;
+        $('confirmBar').hidden = false;
+        $('scanAgain').hidden = true;
+        return;
       }
+      await saveScan(d, type, new Date().toLocaleString('en-IN'));
     }
+
+    $('confirmBtn').onclick = async () => {
+      if (!pending) return;
+      const p = pending; pending = null;
+      $('confirmBtn').disabled = true;
+      $('confirmBar').hidden = true;
+      await saveScan(p.d, p.type, new Date().toLocaleString('en-IN'));
+    };
+    $('cancelBtn').onclick = () => { pending = null; $('confirmBar').hidden = true; startScan(); };
 
     // ============ PHOTO FALLBACK ============
     $('photoBtn').onclick = () => $('photoInput').click();
@@ -374,8 +450,7 @@
     };
     $('scanAgain').onclick = startScan;
 
-    // ============ DETAILS ============
-    function esc(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; }
+    // ============ HISTORY SCREEN ============
     function renderDetails() {
       const h = getHistory();
       if (!h.length) {
