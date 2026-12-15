@@ -438,12 +438,16 @@
     }
 
     // ============ SAVE A SCAN ============
-    async function saveScan(d, type, time) {
+        async function saveScan(d, type, time) {
       showResult(d, type, time, 'info', 'Saving to the ' + type + ' sheet...');
       $('scanAgain').hidden = true;
       try {
         const out = await api({ action: 'scan', type: type, code: user.code, token: user.token, ...d });
-        if (!out.ok) throw new Error(out.error || 'Saving failed');
+        if (!out.ok) {
+          // Same Serial No. already in the sheet: let the caller show the message and keep the box open
+          if (out.duplicate) return { duplicate: true, message: out.error };
+          throw new Error(out.error || 'Saving failed');
+        }
         const tab = out.tab || type;
         addHistory({ ...d, type: tab, time: time });
         showResult(d, tab, time, out.tab ? 'ok' : 'info',
@@ -467,6 +471,7 @@
         showResult(d, type, time, 'err', 'NOT saved. ' + err.message);
       }
       $('scanAgain').hidden = false;
+      return { ok: true };
     }
 
     // ============ HANDLE A SCANNED CODE ============
