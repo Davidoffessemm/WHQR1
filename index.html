@@ -510,7 +510,7 @@
       await saveScan(d, type, new Date().toLocaleString('en-IN'));
     }
 
-    $('confirmBtn').onclick = async () => {
+        $('confirmBtn').onclick = async () => {
       if (!pending) return;
       const p = pending;
       const ex = EXTRA[p.type];
@@ -525,6 +525,26 @@
           return;                       // stay on this screen, nothing is saved
         }
       }
+      pending = null;
+      $('confirmBtn').disabled = true;
+      $('confirmBar').hidden = true;
+      $('extraBox').hidden = true;
+      const d2 = (ex && extra) ? { ...p.d, [ex.field]: extra } : p.d;
+      const time = new Date().toLocaleString('en-IN');
+      const r = await saveScan(d2, p.type, time);
+
+      // Duplicate Serial No.: show the message and let the user correct it or cancel
+      if (r && r.duplicate) {
+        pending = p;
+        showResult(p.d, p.type, time, 'err', r.message);
+        $('extraBox').hidden = false;
+        $('confirmBtn').disabled = false;
+        $('confirmBar').hidden = false;
+        $('scanAgain').hidden = true;
+        $('extraNo').focus();
+        $('extraNo').select();
+      }
+    };
       pending = null;
       $('confirmBtn').disabled = true;
       $('confirmBar').hidden = true;
