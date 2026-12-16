@@ -225,18 +225,30 @@
     let stream = null, scanning = false, busy = false, user = null, pending = null, rescanTimer = null;
     let scanType = null;   // "Inward" or "Despatch", chosen on the menu page
 
-    async function api(payload) {
-      let res;
-      try {
-        res = await fetch(SAVE_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify(payload),
-          redirect: 'follow'
-        });
-      } catch (e) {
-        throw new Error('Cannot reach the server. The Apps Script web app is not open to this page. ' +
-          'Set "Who has access" to Anyone, deploy a new version, and use the /exec link.');
+    // retries = extra attempts when the network drops (used when saving a scan)
+    async function api(payload, retries) {
+      const attempts = 1 + (retries || 0);
+      let res = null;
+      for (let i = 0; i < attempts && !res; i++) {
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), 30000);   // give up on one try after 30 seconds
+        try {
+          res = await fetch(SAVE_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify(payload),
+            redirect: 'follow',
+            signal: ctl.signal
+          });
+        } catch (e) {
+          res = null;
+          if (i < attempts - 1) await new Promise(r => setTimeout(r, 1500));
+        }
+        clearTimeout(timer);
+      }
+      if (!res) {
+        throw new Error('Cannot reach the server. Check the internet signal and try again. ' +
+          'If it keeps failing, the Apps Script web app must be deployed with access set to Anyone (use the /exec link).');
       }
       const text = await res.text();
       try {
@@ -442,7 +454,10 @@
       showResult(d, type, time, 'info', 'Saving to the ' + type + ' sheet...');
       $('scanAgain').hidden = true;
       try {
-        const out = await api({ action: 'scan', type: type, code: user.code, token: user.token, ...d });
+        // The same request id is sent on every retry, so the server never saves the scan twice
+        const rid = (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+                    : (Date.now() + '-' + Math.random().toString(36).slice(2));
+        const out = await api({ action: 'scan', rid: rid, type: type, code: user.code, token: user.token, ...d }, 3);
         if (!out.ok) {
           // Same Serial No. already in the sheet: let the caller show the message and keep the box open
           if (out.duplicate) return { duplicate: true, message: out.error };
@@ -468,7 +483,13 @@
           localStorage.removeItem('qcUser3'); showLogin();
           loginMsg('err', 'Your session ended. Please sign in again.'); return;
         }
-        showResult(d, type, time, 'err', 'NOT saved. ' + err.message);
+        if (String(err.message).indexOf('Cannot reach') === 0) {
+          showResult(d, type, time, 'err',
+            'No confirmation from the server. The scan may already be saved: check the ' + type +
+            ' sheet before scanning it again.\n\n' + err.message);
+        } else {
+          showResult(d, type, time, 'err', 'NOT saved. ' + err.message);
+        }
       }
       $('scanAgain').hidden = false;
       return { ok: true };
