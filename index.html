@@ -438,7 +438,7 @@
     }
 
     // ============ SAVE A SCAN ============
-        async function saveScan(d, type, time) {
+    async function saveScan(d, type, time) {
       showResult(d, type, time, 'info', 'Saving to the ' + type + ' sheet...');
       $('scanAgain').hidden = true;
       try {
@@ -510,7 +510,7 @@
       await saveScan(d, type, new Date().toLocaleString('en-IN'));
     }
 
-        $('confirmBtn').onclick = async () => {
+    $('confirmBtn').onclick = async () => {
       if (!pending) return;
       const p = pending;
       const ex = EXTRA[p.type];
@@ -544,13 +544,6 @@
         $('extraNo').focus();
         $('extraNo').select();
       }
-    };
-      pending = null;
-      $('confirmBtn').disabled = true;
-      $('confirmBar').hidden = true;
-      $('extraBox').hidden = true;
-      const d2 = (ex && extra) ? { ...p.d, [ex.field]: extra } : p.d;
-      await saveScan(d2, p.type, new Date().toLocaleString('en-IN'));
     };
     $('extraNo').addEventListener('keydown', e => { if (e.key === 'Enter') $('confirmBtn').click(); });
     $('cancelBtn').onclick = () => { pending = null; $('confirmBar').hidden = true; startScan(); };
