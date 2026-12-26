@@ -306,20 +306,78 @@
       setTimeout(() => $('serialInput').focus(), 150);
     }
 
-    /* SUBMIT DETAILS */
-    async function submitSerial() {
-      if (!pendingScan) return;
-      const serialNo = $('serialInput').value.trim();
-      if (!serialNo) {
-        $('serialError').textContent = 'Please enter the Serial No.';
-        $('serialInput').focus();
-        return;
-      }
-      const user = getUser();
-      if (!user) {
-        $('serialError').textContent = 'Session expired. Please sign in again.';
-        return;
-      }
+/* SUBMIT DETAILS */
+async function submitSerial() {
+  if (!pendingScan) return;
+  const serialNo = $('serialInput').value.trim();
+  if (!serialNo) {
+    $('serialError').textContent = 'Please enter the Serial No.';
+    $('serialInput').focus();
+    return;
+  }
+
+  const user = getUser();
+  if (!user || !user.code) {
+    $('serialError').textContent = 'Please sign in again before submitting.';
+    $('serialScreen').hidden = true;
+    $('scanScreen').hidden = true;
+    $('detailsScreen').hidden = true;
+    $('bottomNav').hidden = true;
+    $('userBox').hidden = true;
+    $('loginScreen').hidden = false;
+    return;
+  }
+
+  $('serialError').textContent = '';
+  const btn = $('submitSerialBtn');
+  btn.disabled = true; btn.textContent = 'Submitting...';
+
+  const payload = {
+    action: 'scan',
+    code: user.code,
+    id: pendingScan.id || '',
+    product: pendingScan.product || '',
+    model: pendingScan.model || '',
+    qcNo: pendingScan.qcNo || '',
+    spec: pendingScan.spec || '',
+    serialNo: serialNo
+  };
+
+  try {
+    const res = await fetch(SAVE_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload)
+    });
+
+    // Read raw text first so any HTML error page is visible
+    const raw = await res.text();
+    let out;
+    try { out = JSON.parse(raw); }
+    catch (e) { throw new Error('Server replied: ' + raw.slice(0, 200)); }
+
+    if (!out.ok) throw new Error(out.error || 'Saving failed');
+
+    addHistory({
+      ...payload,
+      scannedBy: user.name + ' (' + user.code + ')',
+      time: new Date().toLocaleString('en-IN')
+    });
+
+    pendingScan = null;
+    $('serialScreen').hidden = true;
+    $('scanScreen').hidden = false;
+    showMsg('ok', 'Saved to the Google Sheet.\n\nProduct: ' + payload.product +
+                  '\nQC No.: ' + payload.qcNo +
+                  '\nSerial No.: ' + serialNo +
+                  '\n\nOpen the Details tab to see everything.');
+    $('scanAgain').hidden = false;
+    renderDetails();
+  } catch (err) {
+    btn.disabled = false; btn.textContent = 'Submit Details';
+    $('serialError').textContent = 'Could not save: ' + err.message;
+  }
+}
 
       $('serialError').textContent = '';
       const btn = $('submitSerialBtn');
