@@ -71,11 +71,12 @@
     <img src="company-logo.png" alt="EssEmm Corporation" onerror="this.style.display='none'">
     <div id="userBox" hidden>
       <span id="userName"></span>
-      <button id="signOut">Sign out</button>
+      <button id="signOut" type="button">Sign out</button>
     </div>
   </header>
 
   <main>
+    <!-- LOGIN SCREEN -->
     <section id="loginScreen">
       <h2>Sign in</h2>
       <p class="hint">Enter your approved Employee Code and Password to continue.</p>
@@ -89,9 +90,10 @@
       </div>
     </section>
 
+    <!-- SCAN SCREEN -->
     <section id="scanScreen" hidden>
       <h2>Scan QR code</h2>
-      <p class="hint">Point the camera at the QR code. The details are saved to the Google Sheet automatically.</p>
+      <p class="hint">Point the camera at the QR code. After scanning, enter the Serial No. to save.</p>
       <div class="camera">
         <video id="video" playsinline muted></video>
         <div class="frame"></div>
@@ -102,6 +104,26 @@
       <input type="file" id="photoInput" accept="image/*" capture="environment" hidden>
     </section>
 
+    <!-- SERIAL NO + SUBMIT SCREEN -->
+    <section id="serialScreen" hidden>
+      <h2>Enter Serial No.</h2>
+      <p class="hint">QR scanned. Confirm the details and enter the machine Serial No.</p>
+      <div class="card">
+        <div class="row"><b>Product</b><span id="sProduct"></span></div>
+        <div class="row"><b>Model</b><span id="sModel"></span></div>
+        <div class="row"><b>QC No.</b><span id="sQcNo"></span></div>
+        <div class="row"><b>Spec</b><span id="sSpec"></span></div>
+
+        <label>Serial No.</label>
+        <input type="text" id="serialInput" placeholder="e.g. CDD2500150626314" autocomplete="off">
+
+        <button class="primary" id="submitSerialBtn" type="button">Submit Details</button>
+        <button class="secondary" id="cancelSerialBtn" type="button">Cancel / Scan again</button>
+        <p id="serialError" style="color:#b91c1c;margin:10px 0 0;font-size:14px;"></p>
+      </div>
+    </section>
+
+    <!-- DETAILS SCREEN -->
     <section id="detailsScreen" hidden>
       <h2>Details</h2>
       <div id="lastCard"></div>
@@ -128,6 +150,7 @@
     const video = $('video');
     const work = document.createElement('canvas');
     let stream = null, scanning = false, busy = false;
+    let pendingScan = null;
 
     function getUser() {
       try { return JSON.parse(localStorage.getItem('qcUser') || 'null'); }
@@ -196,6 +219,7 @@
       if (!user) return;
       $('loginScreen').hidden = true;
       $('scanScreen').hidden = false;
+      $('serialScreen').hidden = true;
       $('bottomNav').hidden = false;
       $('userBox').hidden = false;
       $('userName').textContent = user.name + ' (' + user.code + ')';
@@ -208,6 +232,7 @@
       stopScan();
       $('loginScreen').hidden = false;
       $('scanScreen').hidden = true;
+      $('serialScreen').hidden = true;
       $('detailsScreen').hidden = true;
       $('bottomNav').hidden = true;
       $('userBox').hidden = true;
@@ -216,6 +241,7 @@
       $('loginBtn').disabled = false;
       $('loginBtn').textContent = 'Sign in';
       document.body.classList.remove('in');
+      pendingScan = null;
     });
 
     /* ---- CAMERA ---- */
@@ -255,11 +281,10 @@
       requestAnimationFrame(tick);
     }
 
-    /* ---- HANDLE SCAN ---- */
-    async function handleCode(text) {
+    /* ---- AFTER SCAN -> SHOW SERIAL NO SCREEN ---- */
+    function handleCode(text) {
       busy = true;
       stopScan();
-      $('scanAgain').hidden = false;
 
       const user = getUser();
       if (!user) {
@@ -269,31 +294,96 @@
 
       const d = parseQr(text);
       if (!d.product || !d.qcNo) {
+        $('scanAgain').hidden = false;
         showMsg('err', 'This is not a QC QR code (Product / QC No. not found in it).\n\nThe camera read this from the code:\n' + text);
         return;
       }
 
-      d.action = 'scan';
-      d.code = user.code;
-      showMsg('info', 'Saving to Google Sheet...');
+      pendingScan = d;
+      $('sProduct').textContent = d.product || '';
+      $('sModel').textContent   = d.model || '';
+      $('sQcNo').textContent    = d.qcNo || '';
+      $('sSpec').textContent    = d.spec || '';
+      $('serialInput').value = '';
+      $('serialError').textContent = '';
+      $('submitSerialBtn').disabled = false;
+      $('submitSerialBtn').textContent = 'Submit Details';
+
+      $('scanScreen').hidden = true;
+      $('detailsScreen').hidden = true;
+      $('serialScreen').hidden = false;
+      setTimeout(() => $('serialInput').focus(), 150);
+    }
+
+    /* ---- SUBMIT DETAILS (QR fields + Serial No.) ---- */
+    async function submitSerial() {
+      if (!pendingScan) return;
+      const serialNo = $('serialInput').value.trim();
+      if (!serialNo) {
+        $('serialError').textContent = 'Please enter the Serial No.';
+        $('serialInput').focus();
+        return;
+      }
+      const user = getUser();
+      if (!user) {
+        $('serialError').textContent = 'Session expired. Please sign in again.';
+        return;
+      }
+
+      $('serialError').textContent = '';
+      const btn = $('submitSerialBtn');
+      btn.disabled = true; btn.textContent = 'Submitting...';
+
+      const payload = {
+        action: 'scan',
+        code: user.code,
+        id: pendingScan.id || '',
+        product: pendingScan.product || '',
+        model: pendingScan.model || '',
+        qcNo: pendingScan.qcNo || '',
+        spec: pendingScan.spec || '',
+        serialNo: serialNo
+      };
 
       try {
         const res = await fetch(SAVE_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify(d)
+          body: JSON.stringify(payload)
         });
         const out = await res.json();
         if (!out.ok) throw new Error(out.error || 'Saving failed');
 
-        addHistory({ ...d, scannedBy: user.name + ' (' + user.code + ')', time: new Date().toLocaleString('en-IN') });
-        showMsg('ok', 'Saved to the Google Sheet.\n\nProduct: ' + d.product +
-                      '\nQC No.: ' + d.qcNo + '\n\nOpen the Details tab to see everything.');
+        addHistory({
+          ...payload,
+          scannedBy: user.name + ' (' + user.code + ')',
+          time: new Date().toLocaleString('en-IN')
+        });
+
+        pendingScan = null;
+        $('serialScreen').hidden = true;
+        $('scanScreen').hidden = false;
+        showMsg('ok', 'Saved to the Google Sheet.\n\nProduct: ' + payload.product +
+                      '\nQC No.: ' + payload.qcNo +
+                      '\nSerial No.: ' + serialNo +
+                      '\n\nOpen the Details tab to see everything.');
+        $('scanAgain').hidden = false;
         renderDetails();
       } catch (err) {
-        showMsg('err', 'Could not save. Check the internet connection and scan again.\n\n' + err.message);
+        btn.disabled = false; btn.textContent = 'Submit Details';
+        $('serialError').textContent = 'Could not save: ' + err.message;
       }
     }
+    $('submitSerialBtn').addEventListener('click', submitSerial);
+    $('serialInput').addEventListener('keydown', e => { if (e.key === 'Enter') submitSerial(); });
+
+    $('cancelSerialBtn').addEventListener('click', () => {
+      pendingScan = null;
+      $('serialScreen').hidden = true;
+      $('scanScreen').hidden = false;
+      $('scanAgain').hidden = true;
+      startScan();
+    });
 
     /* ---- PHOTO FALLBACK ---- */
     $('photoBtn').addEventListener('click', () => $('photoInput').click());
@@ -334,6 +424,7 @@
         '<div class="row"><b>Model</b><span>' + esc(r.model) + '</span></div>' +
         '<div class="row"><b>QC No.</b><span>' + esc(r.qcNo) + '</span></div>' +
         '<div class="row"><b>Spec</b><span>' + esc(r.spec) + '</span></div>' +
+        '<div class="row"><b>Serial No.</b><span>' + esc(r.serialNo) + '</span></div>' +
         '<div class="row"><b>ID</b><span>' + esc(r.id) + '</span></div>' +
         '<div class="row"><b>Scanned By</b><span>' + esc(r.scannedBy) + '</span></div>' +
         '<div class="row"><b>Time</b><span>' + esc(r.time) + '</span></div>' +
@@ -341,6 +432,7 @@
       $('recent').innerHTML = h.length > 1
         ? '<h3>Earlier scans on this phone</h3>' + h.slice(1).map(x =>
             '<div class="item"><b>' + esc(x.product) + '</b> · ' + esc(x.qcNo) +
+            ' · ' + esc(x.serialNo) +
             '<small>' + esc(x.model) + ' · ' + esc(x.time) + '</small></div>').join('')
         : '';
     }
@@ -349,6 +441,7 @@
     function showTab(name) {
       const scan = name === 'scan';
       $('scanScreen').hidden = !scan;
+      $('serialScreen').hidden = true;
       $('detailsScreen').hidden = scan;
       $('tabScan').classList.toggle('active', scan);
       $('tabDetails').classList.toggle('active', !scan);
