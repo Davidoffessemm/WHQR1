@@ -76,6 +76,7 @@
   </header>
 
   <main>
+    <!-- LOGIN SCREEN -->
     <section id="loginScreen">
       <h2>Sign in</h2>
       <p class="hint">Enter your approved Employee Code and Password to continue.</p>
@@ -89,6 +90,7 @@
       </div>
     </section>
 
+    <!-- SCAN SCREEN -->
     <section id="scanScreen" hidden>
       <h2>Scan QR code</h2>
       <p class="hint">Point the camera at the QR code. After scanning, enter the Serial No. to save.</p>
@@ -102,6 +104,7 @@
       <input type="file" id="photoInput" accept="image/*" capture="environment" hidden>
     </section>
 
+    <!-- SERIAL NO SCREEN -->
     <section id="serialScreen" hidden>
       <h2>Enter Serial No.</h2>
       <p class="hint">QR scanned. Confirm the details and enter the machine Serial No.</p>
@@ -118,6 +121,7 @@
       </div>
     </section>
 
+    <!-- DETAILS SCREEN -->
     <section id="detailsScreen" hidden>
       <h2>Details</h2>
       <div id="lastCard"></div>
@@ -138,6 +142,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
   <script>
+    // ⚠️ Keep your existing SAVE_URL here (must end in /exec)
     const SAVE_URL = 'https://script.google.com/macros/s/AKfycbzqxSmQxy4Lygr402LqGcQDStpwV_ERTNf-sLyHqYLKgfz6iUONrspmVCYSXMVlMxgBjw/exec';
 
     const $ = id => document.getElementById(id);
@@ -177,17 +182,19 @@
     }
     function hideMsg() { $('msg').hidden = true; }
 
-    /* LOGIN */
+    /* ============ LOGIN ============ */
     async function doLogin() {
       const code = $('empCode').value.trim().toUpperCase();
       const password = $('empPass').value.trim();
+      const errEl = $('loginError');
       if (!code || !password) {
-        $('loginError').textContent = 'Please enter Employee Code and Password.';
+        errEl.textContent = 'Please enter Employee Code and Password.';
         return;
       }
-      $('loginError').textContent = '';
-      $('loginBtn').disabled = true;
-      $('loginBtn').textContent = 'Signing in...';
+      errEl.textContent = 'Signing in...';
+      const btn = $('loginBtn');
+      btn.disabled = true;
+      btn.textContent = 'Signing in...';
 
       try {
         const res = await fetch(SAVE_URL, {
@@ -195,25 +202,36 @@
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify({ action: 'login', code: code, password: password })
         });
-        const out = await res.json();
+        const raw = await res.text();
+        let out;
+        try { out = JSON.parse(raw); }
+        catch (e) { throw new Error('Server replied: ' + raw.slice(0, 200)); }
         if (!out.ok) throw new Error(out.error || 'Sign in failed');
+
         setUser({ name: out.name, code: out.code });
+        btn.disabled = false;
+        btn.textContent = 'Sign in';
+        errEl.textContent = '';
         showApp();
       } catch (err) {
-        $('loginError').textContent = err.message || 'Could not sign in. Check your connection.';
-        $('loginBtn').disabled = false;
-        $('loginBtn').textContent = 'Sign in';
+        btn.disabled = false;
+        btn.textContent = 'Sign in';
+        errEl.textContent = 'Error: ' + (err.message || String(err));
       }
     }
+
+    // Attach handlers
     $('loginBtn').addEventListener('click', doLogin);
     $('empPass').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+    $('empCode').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 
     function showApp() {
       const user = getUser();
-      if (!user) return;
+      if (!user) { $('loginScreen').hidden = false; return; }
       $('loginScreen').hidden = true;
       $('scanScreen').hidden = false;
       $('serialScreen').hidden = true;
+      $('detailsScreen').hidden = true;
       $('bottomNav').hidden = false;
       $('userBox').hidden = false;
       $('userName').textContent = user.name + ' (' + user.code + ')';
@@ -224,6 +242,7 @@
     $('signOut').addEventListener('click', () => {
       setUser(null);
       stopScan();
+      pendingScan = null;
       $('loginScreen').hidden = false;
       $('scanScreen').hidden = true;
       $('serialScreen').hidden = true;
@@ -234,11 +253,11 @@
       $('empPass').value = '';
       $('loginBtn').disabled = false;
       $('loginBtn').textContent = 'Sign in';
+      $('loginError').textContent = '';
       document.body.classList.remove('in');
-      pendingScan = null;
     });
 
-    /* CAMERA */
+    /* ============ CAMERA ============ */
     async function startScan() {
       if (!getUser()) return;
       hideMsg(); busy = false;
@@ -275,21 +294,26 @@
       requestAnimationFrame(tick);
     }
 
-    /* AFTER SCAN -> SERIAL NO SCREEN */
+    /* ============ AFTER SCAN -> SERIAL NO SCREEN ============ */
     function handleCode(text) {
       busy = true;
       stopScan();
+
       const user = getUser();
       if (!user) {
-        showMsg('err', 'Session expired. Please sign in again.');
+        $('loginScreen').hidden = false;
+        $('scanScreen').hidden = true;
+        $('bottomNav').hidden = true;
         return;
       }
+
       const d = parseQr(text);
       if (!d.product || !d.qcNo) {
         $('scanAgain').hidden = false;
         showMsg('err', 'This is not a QC QR code (Product / QC No. not found in it).\n\nThe camera read this from the code:\n' + text);
         return;
       }
+
       pendingScan = d;
       $('sProduct').textContent = d.product || '';
       $('sModel').textContent   = d.model || '';
@@ -306,78 +330,25 @@
       setTimeout(() => $('serialInput').focus(), 150);
     }
 
-/* SUBMIT DETAILS */
-async function submitSerial() {
-  if (!pendingScan) return;
-  const serialNo = $('serialInput').value.trim();
-  if (!serialNo) {
-    $('serialError').textContent = 'Please enter the Serial No.';
-    $('serialInput').focus();
-    return;
-  }
+    /* ============ SUBMIT DETAILS ============ */
+    async function submitSerial() {
+      if (!pendingScan) return;
+      const serialNo = $('serialInput').value.trim();
+      if (!serialNo) {
+        $('serialError').textContent = 'Please enter the Serial No.';
+        $('serialInput').focus();
+        return;
+      }
 
-  const user = getUser();
-  if (!user || !user.code) {
-    $('serialError').textContent = 'Please sign in again before submitting.';
-    $('serialScreen').hidden = true;
-    $('scanScreen').hidden = true;
-    $('detailsScreen').hidden = true;
-    $('bottomNav').hidden = true;
-    $('userBox').hidden = true;
-    $('loginScreen').hidden = false;
-    return;
-  }
-
-  $('serialError').textContent = '';
-  const btn = $('submitSerialBtn');
-  btn.disabled = true; btn.textContent = 'Submitting...';
-
-  const payload = {
-    action: 'scan',
-    code: user.code,
-    id: pendingScan.id || '',
-    product: pendingScan.product || '',
-    model: pendingScan.model || '',
-    qcNo: pendingScan.qcNo || '',
-    spec: pendingScan.spec || '',
-    serialNo: serialNo
-  };
-
-  try {
-    const res = await fetch(SAVE_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(payload)
-    });
-
-    // Read raw text first so any HTML error page is visible
-    const raw = await res.text();
-    let out;
-    try { out = JSON.parse(raw); }
-    catch (e) { throw new Error('Server replied: ' + raw.slice(0, 200)); }
-
-    if (!out.ok) throw new Error(out.error || 'Saving failed');
-
-    addHistory({
-      ...payload,
-      scannedBy: user.name + ' (' + user.code + ')',
-      time: new Date().toLocaleString('en-IN')
-    });
-
-    pendingScan = null;
-    $('serialScreen').hidden = true;
-    $('scanScreen').hidden = false;
-    showMsg('ok', 'Saved to the Google Sheet.\n\nProduct: ' + payload.product +
-                  '\nQC No.: ' + payload.qcNo +
-                  '\nSerial No.: ' + serialNo +
-                  '\n\nOpen the Details tab to see everything.');
-    $('scanAgain').hidden = false;
-    renderDetails();
-  } catch (err) {
-    btn.disabled = false; btn.textContent = 'Submit Details';
-    $('serialError').textContent = 'Could not save: ' + err.message;
-  }
-}
+      const user = getUser();
+      if (!user || !user.code) {
+        $('serialScreen').hidden = true;
+        $('scanScreen').hidden = true;
+        $('bottomNav').hidden = true;
+        $('userBox').hidden = true;
+        $('loginScreen').hidden = false;
+        return;
+      }
 
       $('serialError').textContent = '';
       const btn = $('submitSerialBtn');
@@ -400,7 +371,10 @@ async function submitSerial() {
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify(payload)
         });
-        const out = await res.json();
+        const raw = await res.text();
+        let out;
+        try { out = JSON.parse(raw); }
+        catch (e) { throw new Error('Server replied: ' + raw.slice(0, 200)); }
         if (!out.ok) throw new Error(out.error || 'Saving failed');
 
         addHistory({
@@ -420,7 +394,7 @@ async function submitSerial() {
         renderDetails();
       } catch (err) {
         btn.disabled = false; btn.textContent = 'Submit Details';
-        $('serialError').textContent = 'Could not save: ' + err.message;
+        $('serialError').textContent = 'Could not save: ' + (err.message || String(err));
       }
     }
     $('submitSerialBtn').addEventListener('click', submitSerial);
@@ -434,7 +408,7 @@ async function submitSerial() {
       startScan();
     });
 
-    /* PHOTO */
+    /* ============ PHOTO FALLBACK ============ */
     $('photoBtn').addEventListener('click', () => $('photoInput').click());
     $('photoInput').addEventListener('change', e => {
       const file = e.target.files[0];
@@ -458,7 +432,7 @@ async function submitSerial() {
     });
     $('scanAgain').addEventListener('click', startScan);
 
-    /* DETAILS */
+    /* ============ DETAILS ============ */
     function esc(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; }
     function renderDetails() {
       const h = getHistory();
@@ -486,7 +460,7 @@ async function submitSerial() {
         : '';
     }
 
-    /* TABS */
+    /* ============ TABS ============ */
     function showTab(name) {
       const scan = name === 'scan';
       $('scanScreen').hidden = !scan;
@@ -499,7 +473,12 @@ async function submitSerial() {
     $('tabScan').addEventListener('click', () => showTab('scan'));
     $('tabDetails').addEventListener('click', () => showTab('details'));
 
-    if (getUser()) showApp(); else $('loginScreen').hidden = false;
+    /* ============ START ============ */
+    if (getUser()) {
+      showApp();
+    } else {
+      $('loginScreen').hidden = false;
+    }
   </script>
 </body>
 </html>
