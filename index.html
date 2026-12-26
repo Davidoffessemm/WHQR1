@@ -1,424 +1,447 @@
-// Separate Google Sheet for QC Users
-const QC_USERS_SHEET_ID = '1P523M_TZNyLS8Xn2fe0EFeVEKVH_gL6S7OZSqNEYyP4';
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QC Scanner</title>
+  <style>
+    :root { --red:#d92626; --blue:#2490d0; --yellow:#f9e925; }
+    * { box-sizing: border-box; }
+    [hidden] { display:none !important; }
+    body { margin:0; font-family:'Segoe UI',Arial,sans-serif; background:#eef1f6; color:#1f2937; }
+    body.in { padding-bottom:84px; }
+    .stripe { height:6px;
+      background:linear-gradient(90deg,var(--red) 0 34%,var(--yellow) 34% 67%,var(--blue) 67% 100%); }
+    header { background:#fff; padding:10px 16px; display:flex; align-items:center;
+             justify-content:space-between; gap:10px; box-shadow:0 2px 6px rgba(0,0,0,.08); }
+    header img { height:44px; max-width:55%; }
+    #userBox { display:flex; align-items:center; gap:8px; font-size:12px; color:#334155; max-width:45%; }
+    #userName { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    #signOut { width:auto; margin:0; padding:6px 10px; font-size:12px; border-radius:16px;
+               background:#f8fafc; color:#334155; border:1px solid #cbd5e1; }
+    main { max-width:520px; margin:0 auto; padding:16px; }
+    h2 { margin:4px 0 8px; color:var(--red); }
+    .hint { color:#64748b; font-size:15px; margin:0 0 12px; }
+    .camera { background:#0c1018; border-radius:14px; overflow:hidden; aspect-ratio:1/1; position:relative; }
+    video { width:100%; height:100%; object-fit:cover; display:block; }
+    .frame { position:absolute; inset:18%; border:3px solid rgba(255,255,255,.85);
+             border-radius:14px; pointer-events:none; }
+    .msg { margin-top:14px; padding:14px 16px; border-radius:10px; font-size:16px;
+           line-height:1.5; white-space:pre-wrap; word-break:break-word; }
+    .msg.err  { background:#fde8e8; border-left:5px solid #c81e1e; color:#9b1c1c; }
+    .msg.ok   { background:#e6f6ec; border-left:5px solid #1a8f4a; color:#14532d; }
+    .msg.info { background:#e8f1fb; border-left:5px solid var(--blue); color:#1e3a5f; }
+    button { width:100%; margin-top:12px; padding:16px; font-size:18px; font-weight:600;
+             border-radius:10px; cursor:pointer; }
+    button.primary { background:var(--red); color:#fff; border:0; }
+    button.secondary { background:#fff; color:#0b6aa5; border:2px solid var(--blue); }
+    button:disabled { opacity:.6; cursor:wait; }
+    .card { background:#fff; border-radius:14px; padding:20px;
+            box-shadow:0 4px 14px rgba(0,0,0,.08); border-top:4px solid var(--blue); }
+    label { display:block; margin:14px 0 6px; font-size:12px; font-weight:700; color:#374151;
+            text-transform:uppercase; letter-spacing:.6px; }
+    input[type=text], input[type=password] { width:100%; padding:13px 12px; font-size:18px;
+            border:1.5px solid #d1d5db; border-radius:8px; outline:none; }
+    input[type=text] { text-transform:uppercase; }
+    input[type=text]:focus, input[type=password]:focus {
+            border-color:var(--blue); box-shadow:0 0 0 3px rgba(36,144,208,.2); }
+    .row { display:flex; padding:9px 0; border-bottom:1px solid #eef0f3; gap:10px; }
+    .row:last-child { border-bottom:0; }
+    .row b { width:34%; color:#475569; font-size:14px; text-transform:uppercase; letter-spacing:.4px; }
+    .row span { flex:1; word-break:break-word; font-size:16px; }
+    .empty { color:#64748b; text-align:center; padding:30px 10px; }
+    .recent { margin-top:18px; }
+    .recent h3 { margin:0 0 8px; font-size:15px; color:#475569; }
+    .item { background:#fff; border-radius:10px; padding:10px 12px; margin-bottom:8px;
+            font-size:14px; box-shadow:0 1px 4px rgba(0,0,0,.06); }
+    .item small { color:#64748b; display:block; margin-top:2px; }
+    nav { position:fixed; left:0; right:0; bottom:0; background:#fff; display:flex;
+          border-top:1px solid #e2e8f0; height:70px; }
+    nav button { flex:1; margin:0; border:0; border-radius:0; background:#fff; color:#64748b;
+                 font-size:14px; padding:8px; position:relative; }
+    nav button svg { display:block; margin:0 auto 4px; }
+    nav button.active { color:#0b6aa5; }
+    nav button.active::before { content:''; position:absolute; top:0; left:0; right:0;
+                                height:4px; background:var(--yellow); }
+  </style>
+</head>
+<body>
+  <div class="stripe"></div>
+  <header>
+    <img src="company-logo.png" alt="EssEmm Corporation" onerror="this.style.display='none'">
+    <div id="userBox" hidden>
+      <span id="userName"></span>
+      <button id="signOut" type="button">Sign out</button>
+    </div>
+  </header>
 
-// QC Scan Log spreadsheet (tab: Scans)
-const LOG_SHEET_ID = '1U1ELP6mxuLA6JzEC0ShGfPSnC3oCd_HtUj3JT7FZqGE';
+  <main>
+    <section id="loginScreen">
+      <h2>Sign in</h2>
+      <p class="hint">Enter your approved Employee Code and Password to continue.</p>
+      <div class="card">
+        <label>Employee Code</label>
+        <input type="text" id="empCode" placeholder="e.g. EC172" autocomplete="off">
+        <label>Password</label>
+        <input type="password" id="empPass" placeholder="Enter password" autocomplete="off">
+        <button class="primary" id="loginBtn" type="button">Sign in</button>
+        <p id="loginError" style="color:#b91c1c;margin:10px 0 0;font-size:14px;"></p>
+      </div>
+    </section>
 
-// Dropdown source spreadsheet (tab: Database)
-const DROPDOWN_SHEET_ID = '1J0gwsdTCC8O05nBXOOqkAw9Z25366pR473j4UukfwDE';
+    <section id="scanScreen" hidden>
+      <h2>Scan QR code</h2>
+      <p class="hint">Point the camera at the QR code. After scanning, enter the Serial No. to save.</p>
+      <div class="camera">
+        <video id="video" playsinline muted></video>
+        <div class="frame"></div>
+      </div>
+      <div id="msg" class="msg" hidden></div>
+      <button class="primary" id="scanAgain" type="button">Scan again</button>
+      <button class="secondary" id="photoBtn" type="button">Take a photo of the QR code instead</button>
+      <input type="file" id="photoInput" accept="image/*" capture="environment" hidden>
+    </section>
 
-/* ---------------- Label & QR Generator Page ---------------- */
+    <section id="serialScreen" hidden>
+      <h2>Enter Serial No.</h2>
+      <p class="hint">QR scanned. Confirm the details and enter the machine Serial No.</p>
+      <div class="card">
+        <div class="row"><b>Product</b><span id="sProduct"></span></div>
+        <div class="row"><b>Model</b><span id="sModel"></span></div>
+        <div class="row"><b>QC No.</b><span id="sQcNo"></span></div>
+        <div class="row"><b>Spec</b><span id="sSpec"></span></div>
+        <label>Serial No.</label>
+        <input type="text" id="serialInput" placeholder="e.g. CDD2500150626314" autocomplete="off">
+        <button class="primary" id="submitSerialBtn" type="button">Submit Details</button>
+        <button class="secondary" id="cancelSerialBtn" type="button">Cancel / Scan again</button>
+        <p id="serialError" style="color:#b91c1c;margin:10px 0 0;font-size:14px;"></p>
+      </div>
+    </section>
 
-function doGet() {
-  const t = HtmlService.createTemplateFromFile('Index');
-  t.logo = getLogoDataUrl_();
-  return t.evaluate()
-    .setTitle('EssEmm Label Generator')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
-}
+    <section id="detailsScreen" hidden>
+      <h2>Details</h2>
+      <div id="lastCard"></div>
+      <div class="recent" id="recent"></div>
+    </section>
+  </main>
 
-function getLogoDataUrl_() {
-  const names = ['company-logo.png', 'company-logo.jpg', 'company-logo.jpeg'];
-  for (const n of names) {
-    const it = DriveApp.getFilesByName(n);
-    if (it.hasNext()) {
-      const blob = it.next().getBlob();
-      return 'data:' + blob.getContentType() + ';base64,' +
-             Utilities.base64Encode(blob.getBytes());
+  <nav id="bottomNav" hidden>
+    <button id="tabScan" class="active" type="button">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v1M14 20h1M18 20h3v1"/></svg>
+      Scan
+    </button>
+    <button id="tabDetails" type="button">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>
+      Details
+    </button>
+  </nav>
+
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+  <script>
+    const SAVE_URL = 'https://script.google.com/macros/s/AKfycbzqxSmQxy4Lygr402LqGcQDStpwV_ERTNf-sLyHqYLKgfz6iUONrspmVCYSXMVlMxgBjw/exec';
+
+    const $ = id => document.getElementById(id);
+    const video = $('video');
+    const work = document.createElement('canvas');
+    let stream = null, scanning = false, busy = false;
+    let pendingScan = null;
+
+    function getUser() {
+      try { return JSON.parse(localStorage.getItem('qcUser') || 'null'); }
+      catch (e) { return null; }
     }
-  }
-  return '';
-}
-
-function getFolder_() {
-  const it = DriveApp.getFoldersByName('Form QR Codes');
-  return it.hasNext() ? it.next() : DriveApp.createFolder('Form QR Codes');
-}
-
-function getSheet_() {
-  const props = PropertiesService.getScriptProperties();
-  const id = props.getProperty('SHEET_ID');
-  let ss;
-  if (id) {
-    ss = SpreadsheetApp.openById(id);
-  } else {
-    ss = SpreadsheetApp.create('Registration Responses');
-    props.setProperty('SHEET_ID', ss.getId());
-    const sh = ss.getSheets()[0];
-    sh.setName('Responses');
-    sh.appendRow(['Time', 'Response ID', 'Product', 'Model', 'QC No.', 'Spec', 'QR File']);
-  }
-  return ss.getSheetByName('Responses');
-}
-
-/* ---------------- Hashing helpers ---------------- */
-
-function hex_(bytes) {
-  return bytes.map(b => ('0' + (b & 0xFF).toString(16)).slice(-2)).join('');
-}
-
-function digestHex_(algo, str) {
-  return hex_(Utilities.computeDigest(algo, str));
-}
-
-function sha256_(str) {
-  return digestHex_(Utilities.DigestAlgorithm.SHA_256, str);
-}
-
-function verifyPassword_(password, salt, hash) {
-  const p = String(password || '');
-  const s = String(salt || '').trim();
-  const h = String(hash || '').trim().toLowerCase();
-  if (!h) return { ok: false };
-
-  if (h === p.toLowerCase()) return { ok: true, method: 'plain' };
-
-  const salts = Array.from(new Set([
-    s,
-    s.toLowerCase(),
-    s.toUpperCase(),
-    s.replace(/-/g, ''),
-    s.toLowerCase().replace(/-/g, '')
-  ])).filter(Boolean);
-
-  for (const sv of salts) {
-    const combos = [sv + p, p + sv, sv + ':' + p, sv + '|' + p, sv + p + sv, p];
-    for (const c of combos) {
-      if (digestHex_(Utilities.DigestAlgorithm.SHA_256, c).toLowerCase() === h) {
-        return { ok: true, method: 'SHA256' };
-      }
-    }
-  }
-
-  const algos = [
-    { name: 'SHA512', id: Utilities.DigestAlgorithm.SHA_512 },
-    { name: 'MD5',    id: Utilities.DigestAlgorithm.MD5 }
-  ];
-  for (const algo of algos) {
-    for (const sv of salts) {
-      for (const c of [sv + p, p + sv, sv + ':' + p, p]) {
-        if (digestHex_(algo.id, c).toLowerCase() === h) {
-          return { ok: true, method: algo.name };
-        }
-      }
-    }
-  }
-
-  return { ok: false };
-}
-
-/* ---------------- QC Users: register + login ---------------- */
-
-function getQcUsersSheet_() {
-  const ss = SpreadsheetApp.openById(QC_USERS_SHEET_ID);
-  const sh = ss.getSheets()[0];
-  if (!sh) throw new Error('QC Users sheet is empty.');
-  return sh;
-}
-
-function registerUser(data) {
-  const code = String(data.code || '').trim().toUpperCase();
-  const name = String(data.name || '').trim();
-  const pass = String(data.password || '').trim();
-
-  if (!code || !name || !pass) {
-    return { ok: false, error: 'Please enter Employee Code, Full Name, and Password.' };
-  }
-  if (pass.length < 4) {
-    return { ok: false, error: 'Password must be at least 4 characters.' };
-  }
-
-  try {
-    const sh = getQcUsersSheet_();
-    const v = sh.getDataRange().getValues();
-    const head = v[0].map(h => String(h || '').trim().toLowerCase());
-
-    const ciCode = head.indexOf('employee code');
-    if (ciCode < 0) return { ok: false, error: 'QC Users sheet must have an "Employee code" column.' };
-
-    for (let i = 1; i < v.length; i++) {
-      if (String(v[i][ciCode] || '').trim().toUpperCase() === code) {
-        return { ok: false, error: 'Employee code is already registered.' };
-      }
-    }
-
-    const salt = Utilities.getUuid();
-    const hash = sha256_(salt + pass);
-
-    const row = new Array(head.length).fill('');
-    const set = (names, val) => {
-      for (const n of names) {
-        const idx = head.indexOf(n);
-        if (idx >= 0) { row[idx] = val; return; }
-      }
-    };
-
-    set(['registered on', 'registered', 'date'], new Date());
-    set(['full name', 'name'], name);
-    set(['employee code', 'code', 'username'], code);
-    set(['status'], 'Pending');
-    set(['approved by'], '');
-    set(['salt'], salt);
-    set(['hash', 'password'], hash);
-    set(['token'], '');
-    set(['token expires'], '');
-
-    sh.appendRow(row);
-
-    return {
-      ok: true,
-      pending: true,
-      name: name,
-      code: code,
-      message: 'Registration submitted. An administrator must approve your account before you can sign in.'
-    };
-  } catch (err) {
-    return { ok: false, error: 'Registration error: ' + String(err) };
-  }
-}
-
-function findApprovedUser_(code) {
-  const targetCode = String(code || '').trim().toUpperCase();
-  if (!targetCode) return null;
-  const sh = getQcUsersSheet_();
-  const v = sh.getDataRange().getValues();
-  if (v.length < 2) return null;
-  const head = v[0].map(h => String(h || '').trim().toLowerCase());
-  const ciCode = head.indexOf('employee code');
-  const ciName = head.indexOf('full name');
-  const ciStat = head.indexOf('status');
-  if (ciCode < 0) return null;
-  for (let i = 1; i < v.length; i++) {
-    if (String(v[i][ciCode] || '').trim().toUpperCase() === targetCode) {
-      if (ciStat >= 0) {
-        const stat = String(v[i][ciStat] || '').trim().toLowerCase();
-        if (stat !== 'approved' && stat !== 'active' && stat !== 'yes') return null;
-      }
-      return { code: targetCode, name: ciName >= 0 ? String(v[i][ciName] || '').trim() : targetCode };
-    }
-  }
-  return null;
-}
-
-function loginUser(code, password) {
-  const targetCode = String(code || '').trim().toUpperCase();
-  const targetPass = String(password || '').trim();
-  if (!targetCode || !targetPass) {
-    return { ok: false, error: 'Please enter both Employee Code and Password.' };
-  }
-
-  try {
-    const sh = getQcUsersSheet_();
-    const v = sh.getDataRange().getValues();
-    if (v.length < 2) return { ok: false, error: 'No QC users found in sheet.' };
-
-    const head = v[0].map(h => String(h || '').trim().toLowerCase());
-
-    const ciCode = head.indexOf('employee code');
-    const ciSalt = head.indexOf('salt');
-    const ciHash = head.indexOf('hash');
-    const ciName = head.indexOf('full name');
-    const ciStat = head.indexOf('status');
-    const ciPass = head.findIndex(h => h === 'password' || h === 'pass');
-
-    if (ciCode < 0) {
-      return { ok: false, error: 'QC Users sheet must have an "Employee code" column.' };
-    }
-    if (ciHash < 0 && ciPass < 0) {
-      return { ok: false, error: 'QC Users sheet must have a "Hash" (or "Password") column.' };
+    function setUser(user) {
+      if (user) localStorage.setItem('qcUser', JSON.stringify(user));
+      else localStorage.removeItem('qcUser');
     }
 
-    for (let i = 1; i < v.length; i++) {
-      const rowCode = String(v[i][ciCode] || '').trim().toUpperCase();
-      if (rowCode !== targetCode) continue;
-
-      if (ciStat >= 0) {
-        const stat = String(v[i][ciStat] || '').trim().toLowerCase();
-        if (stat === 'pending' || stat === 'waiting' || stat === 'waiting for approval') {
-          return { ok: false, error: 'This QC user account is pending approval. Please contact the administrator.' };
-        }
-        if (stat === 'rejected' || stat === 'declined' || stat === 'blocked') {
-          return { ok: false, error: 'This QC user account has been rejected.' };
-        }
-        if (!stat || (stat !== 'approved' && stat !== 'active' && stat !== 'yes')) {
-          return { ok: false, error: 'This QC user account is not approved.' };
-        }
-      }
-
-      let passOk = false;
-      if (ciPass >= 0 && String(v[i][ciPass] || '').trim() === targetPass) {
-        passOk = true;
-      } else if (ciHash >= 0) {
-        const salt = ciSalt >= 0 ? String(v[i][ciSalt] || '').trim() : '';
-        const res = verifyPassword_(targetPass, salt, v[i][ciHash]);
-        passOk = res.ok;
-      }
-
-      if (!passOk) {
-        return { ok: false, error: 'Incorrect password.' };
-      }
-
-      const name = ciName >= 0 ? String(v[i][ciName] || '').trim() : '';
-      return { ok: true, name: name || rowCode, code: rowCode };
+    function getHistory() {
+      try { return JSON.parse(localStorage.getItem('qcHistory') || '[]'); } catch (e) { return []; }
+    }
+    function addHistory(rec) {
+      const h = getHistory(); h.unshift(rec);
+      localStorage.setItem('qcHistory', JSON.stringify(h.slice(0, 20)));
     }
 
-    return { ok: false, error: 'Employee code not found in QC Users.' };
-  } catch (err) {
-    return { ok: false, error: 'Sheet access error: ' + String(err) };
-  }
-}
-
-/* ---------------- Dropdowns from Database tab ---------------- */
-
-function getUsedQcNos_() {
-  const used = new Set();
-  try {
-    const sh = getSheet_();
-    if (!sh) return used;
-    const data = sh.getDataRange().getValues();
-    if (!data.length) return used;
-    const head = data[0].map(h => String(h || '').trim().toLowerCase());
-    let col = head.indexOf('qc no.');
-    if (col < 0) col = head.indexOf('qc no');
-    if (col < 0) col = head.indexOf('qcno');
-    if (col < 0) return used;
-    for (let r = 1; r < data.length; r++) {
-      const v = String(data[r][col] || '').trim();
-      if (v) used.add(v.toUpperCase());
-    }
-  } catch (e) { /* ignore */ }
-  return used;
-}
-
-function getDropdownOptions() {
-  try {
-    const ss = SpreadsheetApp.openById(DROPDOWN_SHEET_ID);
-    const sh = ss.getSheetByName('Database');
-    if (!sh) return { product: [], model: [], qcNo: [], spec: [], error: 'Database tab not found' };
-
-    const data = sh.getDataRange().getValues();
-    if (!data.length) return { product: [], model: [], qcNo: [], spec: [] };
-
-    const headers = data[0].map(h => String(h || '').trim().toLowerCase());
-    const colFor = names => {
-      for (const n of names) {
-        const i = headers.indexOf(n);
-        if (i >= 0) return i;
-      }
-      return -1;
-    };
-
-    const idxProduct = colFor(['product']);
-    const idxModel   = colFor(['model']);
-    const idxQcNo    = colFor(['qc no.', 'qc no', 'qcno', 'qc number', 'qc_number']);
-    const idxSpec    = colFor(['spec', 'specification']);
-
-    const out = { product: [], model: [], qcNo: [], spec: [] };
-
-    for (let r = 1; r < data.length; r++) {
-      const push = (idx, key) => {
-        if (idx < 0) return;
-        const v = String(data[r][idx] || '').trim();
-        if (v) out[key].push(v);
+    function parseQr(text) {
+      const get = label => {
+        const m = String(text || '').match(new RegExp('^\\s*' + label + '\\s*:\\s*(.+)$', 'im'));
+        return m ? m[1].trim() : '';
       };
-      push(idxProduct, 'product');
-      push(idxModel, 'model');
-      push(idxQcNo, 'qcNo');
-      push(idxSpec, 'spec');
+      return { id: get('ID'), product: get('Product'), model: get('Model'),
+               qcNo: get('QC No\\.'), spec: get('Spec') };
     }
 
-    const uniq = arr => Array.from(new Set(arr));
-    out.product = uniq(out.product);
-    out.model   = uniq(out.model);
-    out.qcNo    = uniq(out.qcNo);
-    out.spec    = uniq(out.spec);
+    function showMsg(type, text) {
+      const m = $('msg'); m.hidden = false; m.className = 'msg ' + type; m.textContent = text;
+    }
+    function hideMsg() { $('msg').hidden = true; }
 
-    const used = getUsedQcNos_();
-    out.qcNo = out.qcNo.filter(v => !used.has(v.toUpperCase()));
+    /* LOGIN */
+    async function doLogin() {
+      const code = $('empCode').value.trim().toUpperCase();
+      const password = $('empPass').value.trim();
+      if (!code || !password) {
+        $('loginError').textContent = 'Please enter Employee Code and Password.';
+        return;
+      }
+      $('loginError').textContent = '';
+      $('loginBtn').disabled = true;
+      $('loginBtn').textContent = 'Signing in...';
 
-    return out;
-  } catch (e) {
-    return { product: [], model: [], qcNo: [], spec: [], error: String(e) };
-  }
-}
+      try {
+        const res = await fetch(SAVE_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: 'login', code: code, password: password })
+        });
+        const out = await res.json();
+        if (!out.ok) throw new Error(out.error || 'Sign in failed');
+        setUser({ name: out.name, code: out.code });
+        showApp();
+      } catch (err) {
+        $('loginError').textContent = err.message || 'Could not sign in. Check your connection.';
+        $('loginBtn').disabled = false;
+        $('loginBtn').textContent = 'Sign in';
+      }
+    }
+    $('loginBtn').addEventListener('click', doLogin);
+    $('empPass').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 
-/* ---------------- Label Generation ---------------- */
-
-function submitForm(data) {
-  const id = Utilities.getUuid().slice(0, 8).toUpperCase();
-  const clean = v => String(v || '').trim();
-  const product = clean(data.product);
-  const model   = clean(data.model);
-  const qcNo    = clean(data.qcNo);
-  const spec    = clean(data.spec);
-
-  const qrText = 'Product: ' + product +
-                 '\nModel: ' + model +
-                 '\nQC No.: ' + qcNo +
-                 '\nSpec: ' + spec;
-
-  const qrUrl = 'https://api.qrserver.com/v1/create-qr-code/?size=300x300&margin=0&data='
-                + encodeURIComponent(qrText);
-  const qrBlob = UrlFetchApp.fetch(qrUrl).getBlob();
-
-  const safeName = (qcNo || model || 'Response').replace(/[\\/:*?"<>|]/g, '');
-  qrBlob.setName('QR_' + safeName + '_' + id + '.png');
-  const file = getFolder_().createFile(qrBlob);
-
-  getSheet_().appendRow([new Date(), id, product, model, qcNo, spec, file.getUrl()]);
-
-  return {
-    id: id,
-    qr: 'data:image/png;base64,' + Utilities.base64Encode(qrBlob.getBytes())
-  };
-}
-
-/* ---------------- Scanner API (POST) ---------------- */
-
-function json_(obj) {
-  return ContentService.createTextOutput(JSON.stringify(obj))
-    .setMimeType(ContentService.MimeType.JSON);
-}
-
-function doPost(e) {
-  try {
-    const d = JSON.parse(e.postData.contents);
-
-    if (d.action === 'login') {
-      const login = loginUser(d.code, d.password);
-      if (!login.ok) return json_({ ok: false, error: login.error });
-      return json_({ ok: true, name: login.name, code: login.code });
+    function showApp() {
+      const user = getUser();
+      if (!user) return;
+      $('loginScreen').hidden = true;
+      $('scanScreen').hidden = false;
+      $('serialScreen').hidden = true;
+      $('bottomNav').hidden = false;
+      $('userBox').hidden = false;
+      $('userName').textContent = user.name + ' (' + user.code + ')';
+      document.body.classList.add('in');
+      startScan();
     }
 
-    if (d.action === 'register') {
-      const reg = registerUser(d);
-      if (!reg.ok) return json_({ ok: false, error: reg.error });
-      return json_({ ok: true, pending: true, name: reg.name, code: reg.code });
+    $('signOut').addEventListener('click', () => {
+      setUser(null);
+      stopScan();
+      $('loginScreen').hidden = false;
+      $('scanScreen').hidden = true;
+      $('serialScreen').hidden = true;
+      $('detailsScreen').hidden = true;
+      $('bottomNav').hidden = true;
+      $('userBox').hidden = true;
+      $('empCode').value = '';
+      $('empPass').value = '';
+      $('loginBtn').disabled = false;
+      $('loginBtn').textContent = 'Sign in';
+      document.body.classList.remove('in');
+      pendingScan = null;
+    });
+
+    /* CAMERA */
+    async function startScan() {
+      if (!getUser()) return;
+      hideMsg(); busy = false;
+      $('scanAgain').hidden = true;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } }, audio: false });
+        video.srcObject = stream;
+        await video.play();
+        scanning = true;
+        requestAnimationFrame(tick);
+      } catch (err) {
+        showMsg('err', 'Camera could not start. Allow camera access in the browser, or use "Take a photo of the QR code instead".');
+        $('scanAgain').hidden = false;
+      }
+    }
+    function stopScan() {
+      scanning = false;
+      if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+      video.srcObject = null;
+    }
+    function tick() {
+      if (!scanning) return;
+      if (video.readyState === video.HAVE_ENOUGH_DATA && !busy) {
+        const w = video.videoWidth, h = video.videoHeight;
+        const scale = Math.min(1, 640 / Math.max(w, h));
+        work.width = Math.round(w * scale); work.height = Math.round(h * scale);
+        const ctx = work.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(video, 0, 0, work.width, work.height);
+        const img = ctx.getImageData(0, 0, work.width, work.height);
+        const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+        if (code && code.data) { handleCode(code.data); return; }
+      }
+      requestAnimationFrame(tick);
     }
 
-    // Scan save — employee code only (already authenticated on phone)
-    const user = findApprovedUser_(d.code);
-    if (!user) return json_({ ok: false, error: 'Employee not approved or not found.' });
+    /* AFTER SCAN -> SERIAL NO SCREEN */
+    function handleCode(text) {
+      busy = true;
+      stopScan();
+      const user = getUser();
+      if (!user) {
+        showMsg('err', 'Session expired. Please sign in again.');
+        return;
+      }
+      const d = parseQr(text);
+      if (!d.product || !d.qcNo) {
+        $('scanAgain').hidden = false;
+        showMsg('err', 'This is not a QC QR code (Product / QC No. not found in it).\n\nThe camera read this from the code:\n' + text);
+        return;
+      }
+      pendingScan = d;
+      $('sProduct').textContent = d.product || '';
+      $('sModel').textContent   = d.model || '';
+      $('sQcNo').textContent    = d.qcNo || '';
+      $('sSpec').textContent    = d.spec || '';
+      $('serialInput').value = '';
+      $('serialError').textContent = '';
+      $('submitSerialBtn').disabled = false;
+      $('submitSerialBtn').textContent = 'Submit Details';
 
-    const sh = SpreadsheetApp.openById(LOG_SHEET_ID).getSheetByName('Scans');
-    if (!sh) return json_({ ok: false, error: 'Scans tab not found in QC Scan Log.' });
+      $('scanScreen').hidden = true;
+      $('detailsScreen').hidden = true;
+      $('serialScreen').hidden = false;
+      setTimeout(() => $('serialInput').focus(), 150);
+    }
 
-    const when = Utilities.formatDate(new Date(), 'Asia/Kolkata', 'dd MMM yyyy, HH:mm:ss');
+    /* SUBMIT DETAILS */
+    async function submitSerial() {
+      if (!pendingScan) return;
+      const serialNo = $('serialInput').value.trim();
+      if (!serialNo) {
+        $('serialError').textContent = 'Please enter the Serial No.';
+        $('serialInput').focus();
+        return;
+      }
+      const user = getUser();
+      if (!user) {
+        $('serialError').textContent = 'Session expired. Please sign in again.';
+        return;
+      }
 
-    // Columns: Scanned At | Response ID | Product | Model | QC No. | Spec | Serial No. | Scanned By
-    sh.appendRow([
-      when,
-      d.id || '',
-      d.product || '',
-      d.model || '',
-      d.qcNo || '',
-      d.spec || '',
-      d.serialNo || '',
-      user.name + ' (' + user.code + ')'
-    ]);
+      $('serialError').textContent = '';
+      const btn = $('submitSerialBtn');
+      btn.disabled = true; btn.textContent = 'Submitting...';
 
-    return json_({ ok: true });
-  } catch (err) {
-    return json_({ ok: false, error: String(err) });
-  }
-}
+      const payload = {
+        action: 'scan',
+        code: user.code,
+        id: pendingScan.id || '',
+        product: pendingScan.product || '',
+        model: pendingScan.model || '',
+        qcNo: pendingScan.qcNo || '',
+        spec: pendingScan.spec || '',
+        serialNo: serialNo
+      };
+
+      try {
+        const res = await fetch(SAVE_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+        const out = await res.json();
+        if (!out.ok) throw new Error(out.error || 'Saving failed');
+
+        addHistory({
+          ...payload,
+          scannedBy: user.name + ' (' + user.code + ')',
+          time: new Date().toLocaleString('en-IN')
+        });
+
+        pendingScan = null;
+        $('serialScreen').hidden = true;
+        $('scanScreen').hidden = false;
+        showMsg('ok', 'Saved to the Google Sheet.\n\nProduct: ' + payload.product +
+                      '\nQC No.: ' + payload.qcNo +
+                      '\nSerial No.: ' + serialNo +
+                      '\n\nOpen the Details tab to see everything.');
+        $('scanAgain').hidden = false;
+        renderDetails();
+      } catch (err) {
+        btn.disabled = false; btn.textContent = 'Submit Details';
+        $('serialError').textContent = 'Could not save: ' + err.message;
+      }
+    }
+    $('submitSerialBtn').addEventListener('click', submitSerial);
+    $('serialInput').addEventListener('keydown', e => { if (e.key === 'Enter') submitSerial(); });
+
+    $('cancelSerialBtn').addEventListener('click', () => {
+      pendingScan = null;
+      $('serialScreen').hidden = true;
+      $('scanScreen').hidden = false;
+      $('scanAgain').hidden = true;
+      startScan();
+    });
+
+    /* PHOTO */
+    $('photoBtn').addEventListener('click', () => $('photoInput').click());
+    $('photoInput').addEventListener('change', e => {
+      const file = e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      stopScan();
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, 1400 / Math.max(img.width, img.height));
+        work.width = Math.round(img.width * scale); work.height = Math.round(img.height * scale);
+        const ctx = work.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0, work.width, work.height);
+        const data = ctx.getImageData(0, 0, work.width, work.height);
+        const code = jsQR(data.data, data.width, data.height, { inversionAttempts: 'attemptBoth' });
+        URL.revokeObjectURL(img.src);
+        if (code && code.data) handleCode(code.data);
+        else { $('scanAgain').hidden = false;
+               showMsg('err', 'No QR code found in the photo. Move closer, keep it flat and well lit, then try again.'); }
+      };
+      img.src = URL.createObjectURL(file);
+    });
+    $('scanAgain').addEventListener('click', startScan);
+
+    /* DETAILS */
+    function esc(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; }
+    function renderDetails() {
+      const h = getHistory();
+      if (!h.length) {
+        $('lastCard').innerHTML = '<div class="card empty">No scans yet. Scan a QR code first.</div>';
+        $('recent').innerHTML = '';
+        return;
+      }
+      const r = h[0];
+      $('lastCard').innerHTML = '<div class="card">' +
+        '<div class="row"><b>Product</b><span>' + esc(r.product) + '</span></div>' +
+        '<div class="row"><b>Model</b><span>' + esc(r.model) + '</span></div>' +
+        '<div class="row"><b>QC No.</b><span>' + esc(r.qcNo) + '</span></div>' +
+        '<div class="row"><b>Spec</b><span>' + esc(r.spec) + '</span></div>' +
+        '<div class="row"><b>Serial No.</b><span>' + esc(r.serialNo) + '</span></div>' +
+        '<div class="row"><b>ID</b><span>' + esc(r.id) + '</span></div>' +
+        '<div class="row"><b>Scanned By</b><span>' + esc(r.scannedBy) + '</span></div>' +
+        '<div class="row"><b>Time</b><span>' + esc(r.time) + '</span></div>' +
+        '</div>';
+      $('recent').innerHTML = h.length > 1
+        ? '<h3>Earlier scans on this phone</h3>' + h.slice(1).map(x =>
+            '<div class="item"><b>' + esc(x.product) + '</b> · ' + esc(x.qcNo) +
+            ' · ' + esc(x.serialNo) +
+            '<small>' + esc(x.model) + ' · ' + esc(x.time) + '</small></div>').join('')
+        : '';
+    }
+
+    /* TABS */
+    function showTab(name) {
+      const scan = name === 'scan';
+      $('scanScreen').hidden = !scan;
+      $('serialScreen').hidden = true;
+      $('detailsScreen').hidden = scan;
+      $('tabScan').classList.toggle('active', scan);
+      $('tabDetails').classList.toggle('active', !scan);
+      if (scan) { startScan(); } else { stopScan(); renderDetails(); }
+    }
+    $('tabScan').addEventListener('click', () => showTab('scan'));
+    $('tabDetails').addEventListener('click', () => showTab('details'));
+
+    if (getUser()) showApp(); else $('loginScreen').hidden = false;
+  </script>
+</body>
+</html>
