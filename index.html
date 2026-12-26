@@ -40,9 +40,11 @@
             box-shadow:0 4px 14px rgba(0,0,0,.08); border-top:4px solid var(--blue); }
     label { display:block; margin:14px 0 6px; font-size:12px; font-weight:700; color:#374151;
             text-transform:uppercase; letter-spacing:.6px; }
-    input[type=text] { width:100%; padding:13px 12px; font-size:18px; border:1.5px solid #d1d5db;
-            border-radius:8px; outline:none; text-transform:uppercase; }
-    input[type=text]:focus { border-color:var(--blue); box-shadow:0 0 0 3px rgba(36,144,208,.2); }
+    input[type=text], input[type=password] { width:100%; padding:13px 12px; font-size:18px;
+            border:1.5px solid #d1d5db; border-radius:8px; outline:none; }
+    input[type=text] { text-transform:uppercase; }
+    input[type=text]:focus, input[type=password]:focus {
+            border-color:var(--blue); box-shadow:0 0 0 3px rgba(36,144,208,.2); }
     .row { display:flex; padding:9px 0; border-bottom:1px solid #eef0f3; gap:10px; }
     .row:last-child { border-bottom:0; }
     .row b { width:34%; color:#475569; font-size:14px; text-transform:uppercase; letter-spacing:.4px; }
@@ -74,19 +76,21 @@
   </header>
 
   <main>
-    <!-- ================= LOGIN SCREEN ================= -->
+    <!-- LOGIN SCREEN -->
     <section id="loginScreen">
       <h2>Sign in</h2>
-      <p class="hint">Enter your EssEmm employee code to continue.</p>
+      <p class="hint">Enter your approved Employee Code and Password to continue.</p>
       <div class="card">
         <label>Employee Code</label>
         <input type="text" id="empCode" placeholder="e.g. EC172" autocomplete="off">
+        <label>Password</label>
+        <input type="password" id="empPass" placeholder="Enter password" autocomplete="off">
         <button class="primary" id="loginBtn">Sign in</button>
         <p id="loginError" style="color:#b91c1c;margin:10px 0 0;font-size:14px;"></p>
       </div>
     </section>
 
-    <!-- ================= SCAN SCREEN ================= -->
+    <!-- SCAN SCREEN -->
     <section id="scanScreen" hidden>
       <h2>Scan QR code</h2>
       <p class="hint">Point the camera at the QR code. The details are saved to the Google Sheet automatically.</p>
@@ -100,7 +104,7 @@
       <input type="file" id="photoInput" accept="image/*" capture="environment" hidden>
     </section>
 
-    <!-- ================= DETAILS SCREEN ================= -->
+    <!-- DETAILS SCREEN -->
     <section id="detailsScreen" hidden>
       <h2>Details</h2>
       <div id="lastCard"></div>
@@ -122,7 +126,6 @@
   <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
   <script>
     // ============ SETTINGS ============
-    // Web app URL from Apps Script: Deploy > Manage deployments (ends in /exec)
     const SAVE_URL = 'https://script.google.com/macros/s/AKfycbzqxSmQxy4Lygr402LqGcQDStpwV_ERTNf-sLyHqYLKgfz6iUONrspmVCYSXMVlMxgBjw/exec';
 
     // ============ HELPERS ============
@@ -131,17 +134,15 @@
     const work = document.createElement('canvas');
     let stream = null, scanning = false, busy = false;
 
-    // ----- user session -----
-    function getUser() { 
-      try { return JSON.parse(localStorage.getItem('qcUser') || 'null'); } 
+    function getUser() {
+      try { return JSON.parse(localStorage.getItem('qcUser') || 'null'); }
       catch (e) { return null; }
     }
-    function setUser(user) { 
+    function setUser(user) {
       if (user) localStorage.setItem('qcUser', JSON.stringify(user));
       else localStorage.removeItem('qcUser');
     }
 
-    // ----- history -----
     function getHistory() {
       try { return JSON.parse(localStorage.getItem('qcHistory') || '[]'); } catch (e) { return []; }
     }
@@ -150,7 +151,6 @@
       localStorage.setItem('qcHistory', JSON.stringify(h.slice(0, 20)));
     }
 
-    // ----- QR text -> fields -----
     function parseQr(text) {
       const get = label => {
         const m = String(text || '').match(new RegExp('^\\s*' + label + '\\s*:\\s*(.+)$', 'im'));
@@ -160,7 +160,6 @@
                qcNo: get('QC No\\.'), spec: get('Spec') };
     }
 
-    // ----- messages -----
     function showMsg(type, text) {
       const m = $('msg'); m.hidden = false; m.className = 'msg ' + type; m.textContent = text;
     }
@@ -169,23 +168,24 @@
     // ============ LOGIN ============
     async function doLogin() {
       const code = $('empCode').value.trim().toUpperCase();
-      if (!code) {
-        $('loginError').textContent = 'Please enter your employee code.';
+      const password = $('empPass').value.trim();
+      if (!code || !password) {
+        $('loginError').textContent = 'Please enter Employee Code and Password.';
         return;
       }
       $('loginError').textContent = '';
       $('loginBtn').disabled = true;
       $('loginBtn').textContent = 'Signing in...';
-      
+
       try {
         const res = await fetch(SAVE_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ action: 'login', code: code })
+          body: JSON.stringify({ action: 'login', code: code, password: password })
         });
         const out = await res.json();
         if (!out.ok) throw new Error(out.error || 'Sign in failed');
-        
+
         setUser({ name: out.name, code: out.code });
         showApp();
       } catch (err) {
@@ -195,7 +195,7 @@
       }
     }
     $('loginBtn').onclick = doLogin;
-    $('empCode').onkeypress = e => { if (e.key === 'Enter') doLogin(); };
+    $('empPass').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 
     function showApp() {
       const user = getUser();
@@ -218,6 +218,7 @@
       $('bottomNav').hidden = true;
       $('userBox').hidden = true;
       $('empCode').value = '';
+      $('empPass').value = '';
       $('loginBtn').disabled = false;
       $('loginBtn').textContent = 'Sign in';
       document.body.classList.remove('in');
@@ -277,101 +278,9 @@
         showMsg('err', 'This is not a QC QR code (Product / QC No. not found in it).\n\nThe camera read this from the code:\n' + text);
         return;
       }
-      if (SAVE_URL.indexOf('PASTE_') === 0) {
-        showMsg('err', 'SAVE_URL is not set in the scanner code.');
-        return;
-      }
-      
+
       d.action = 'scan';
       d.code = user.code;
       showMsg('info', 'Saving to Google Sheet...');
-      
+
       try {
-        const res = await fetch(SAVE_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify(d)
-        });
-        const out = await res.json();
-        if (!out.ok) throw new Error(out.error || 'Saving failed');
-        
-        addHistory({ ...d, scannedBy: user.name + ' (' + user.code + ')', time: new Date().toLocaleString('en-IN') });
-        showMsg('ok', 'Saved to the Google Sheet.\n\nProduct: ' + d.product +
-                      '\nQC No.: ' + d.qcNo + '\n\nOpen the Details tab to see everything.');
-        renderDetails();
-      } catch (err) {
-        showMsg('err', 'Could not save. Check the internet connection and scan again.\n\n' + err.message);
-      }
-    }
-
-    // ============ PHOTO FALLBACK ============
-    $('photoBtn').onclick = () => $('photoInput').click();
-    $('photoInput').onchange = e => {
-      const file = e.target.files[0];
-      e.target.value = '';
-      if (!file) return;
-      stopScan();
-      const img = new Image();
-      img.onload = () => {
-        const scale = Math.min(1, 1400 / Math.max(img.width, img.height));
-        work.width = Math.round(img.width * scale); work.height = Math.round(img.height * scale);
-        const ctx = work.getContext('2d', { willReadFrequently: true });
-        ctx.drawImage(img, 0, 0, work.width, work.height);
-        const data = ctx.getImageData(0, 0, work.width, work.height);
-        const code = jsQR(data.data, data.width, data.height, { inversionAttempts: 'attemptBoth' });
-        URL.revokeObjectURL(img.src);
-        if (code && code.data) handleCode(code.data);
-        else { $('scanAgain').hidden = false;
-               showMsg('err', 'No QR code found in the photo. Move closer, keep it flat and well lit, then try again.'); }
-      };
-      img.src = URL.createObjectURL(file);
-    };
-    $('scanAgain').onclick = startScan;
-
-    // ============ DETAILS SCREEN ============
-    function esc(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; }
-    function renderDetails() {
-      const h = getHistory();
-      if (!h.length) {
-        $('lastCard').innerHTML = '<div class="card empty">No scans yet. Scan a QR code first.</div>';
-        $('recent').innerHTML = '';
-        return;
-      }
-      const r = h[0];
-      $('lastCard').innerHTML = '<div class="card">' +
-        '<div class="row"><b>Product</b><span>' + esc(r.product) + '</span></div>' +
-        '<div class="row"><b>Model</b><span>' + esc(r.model) + '</span></div>' +
-        '<div class="row"><b>QC No.</b><span>' + esc(r.qcNo) + '</span></div>' +
-        '<div class="row"><b>Spec</b><span>' + esc(r.spec) + '</span></div>' +
-        '<div class="row"><b>ID</b><span>' + esc(r.id) + '</span></div>' +
-        '<div class="row"><b>Scanned By</b><span>' + esc(r.scannedBy) + '</span></div>' +
-        '<div class="row"><b>Time</b><span>' + esc(r.time) + '</span></div>' +
-        '</div>';
-      $('recent').innerHTML = h.length > 1
-        ? '<h3>Earlier scans on this phone</h3>' + h.slice(1).map(x =>
-            '<div class="item"><b>' + esc(x.product) + '</b> · ' + esc(x.qcNo) +
-            '<small>' + esc(x.model) + ' · ' + esc(x.time) + '</small></div>').join('')
-        : '';
-    }
-
-    // ============ TABS ============
-    function showTab(name) {
-      const scan = name === 'scan';
-      $('scanScreen').hidden = !scan;
-      $('detailsScreen').hidden = scan;
-      $('tabScan').classList.toggle('active', scan);
-      $('tabDetails').classList.toggle('active', !scan);
-      if (scan) { startScan(); } else { stopScan(); renderDetails(); }
-    }
-    $('tabScan').onclick = () => showTab('scan');
-    $('tabDetails').onclick = () => showTab('details');
-
-    // ============ START ============
-    if (getUser()) {
-      showApp();
-    } else {
-      $('loginScreen').hidden = false;
-    }
-  </script>
-</body>
-</html>
