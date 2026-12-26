@@ -76,7 +76,6 @@
   </header>
 
   <main>
-    <!-- LOGIN SCREEN -->
     <section id="loginScreen">
       <h2>Sign in</h2>
       <p class="hint">Enter your approved Employee Code and Password to continue.</p>
@@ -85,12 +84,11 @@
         <input type="text" id="empCode" placeholder="e.g. EC172" autocomplete="off">
         <label>Password</label>
         <input type="password" id="empPass" placeholder="Enter password" autocomplete="off">
-        <button class="primary" id="loginBtn">Sign in</button>
+        <button class="primary" id="loginBtn" type="button">Sign in</button>
         <p id="loginError" style="color:#b91c1c;margin:10px 0 0;font-size:14px;"></p>
       </div>
     </section>
 
-    <!-- SCAN SCREEN -->
     <section id="scanScreen" hidden>
       <h2>Scan QR code</h2>
       <p class="hint">Point the camera at the QR code. The details are saved to the Google Sheet automatically.</p>
@@ -99,12 +97,11 @@
         <div class="frame"></div>
       </div>
       <div id="msg" class="msg" hidden></div>
-      <button class="primary" id="scanAgain">Scan again</button>
-      <button class="secondary" id="photoBtn">Take a photo of the QR code instead</button>
+      <button class="primary" id="scanAgain" type="button">Scan again</button>
+      <button class="secondary" id="photoBtn" type="button">Take a photo of the QR code instead</button>
       <input type="file" id="photoInput" accept="image/*" capture="environment" hidden>
     </section>
 
-    <!-- DETAILS SCREEN -->
     <section id="detailsScreen" hidden>
       <h2>Details</h2>
       <div id="lastCard"></div>
@@ -113,11 +110,11 @@
   </main>
 
   <nav id="bottomNav" hidden>
-    <button id="tabScan" class="active">
+    <button id="tabScan" class="active" type="button">
       <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v1M14 20h1M18 20h3v1"/></svg>
       Scan
     </button>
-    <button id="tabDetails">
+    <button id="tabDetails" type="button">
       <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>
       Details
     </button>
@@ -125,10 +122,8 @@
 
   <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
   <script>
-    // ============ SETTINGS ============
     const SAVE_URL = 'https://script.google.com/macros/s/AKfycbzqxSmQxy4Lygr402LqGcQDStpwV_ERTNf-sLyHqYLKgfz6iUONrspmVCYSXMVlMxgBjw/exec';
 
-    // ============ HELPERS ============
     const $ = id => document.getElementById(id);
     const video = $('video');
     const work = document.createElement('canvas');
@@ -165,7 +160,7 @@
     }
     function hideMsg() { $('msg').hidden = true; }
 
-    // ============ LOGIN ============
+    /* ---- LOGIN ---- */
     async function doLogin() {
       const code = $('empCode').value.trim().toUpperCase();
       const password = $('empPass').value.trim();
@@ -185,7 +180,6 @@
         });
         const out = await res.json();
         if (!out.ok) throw new Error(out.error || 'Sign in failed');
-
         setUser({ name: out.name, code: out.code });
         showApp();
       } catch (err) {
@@ -194,7 +188,7 @@
         $('loginBtn').textContent = 'Sign in';
       }
     }
-    $('loginBtn').onclick = doLogin;
+    $('loginBtn').addEventListener('click', doLogin);
     $('empPass').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 
     function showApp() {
@@ -209,7 +203,7 @@
       startScan();
     }
 
-    $('signOut').onclick = () => {
+    $('signOut').addEventListener('click', () => {
       setUser(null);
       stopScan();
       $('loginScreen').hidden = false;
@@ -222,9 +216,9 @@
       $('loginBtn').disabled = false;
       $('loginBtn').textContent = 'Sign in';
       document.body.classList.remove('in');
-    };
+    });
 
-    // ============ CAMERA ============
+    /* ---- CAMERA ---- */
     async function startScan() {
       if (!getUser()) return;
       hideMsg(); busy = false;
@@ -261,7 +255,7 @@
       requestAnimationFrame(tick);
     }
 
-    // ============ HANDLE A SCANNED CODE ============
+    /* ---- HANDLE SCAN ---- */
     async function handleCode(text) {
       busy = true;
       stopScan();
@@ -284,3 +278,28 @@
       showMsg('info', 'Saving to Google Sheet...');
 
       try {
+        const res = await fetch(SAVE_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(d)
+        });
+        const out = await res.json();
+        if (!out.ok) throw new Error(out.error || 'Saving failed');
+
+        addHistory({ ...d, scannedBy: user.name + ' (' + user.code + ')', time: new Date().toLocaleString('en-IN') });
+        showMsg('ok', 'Saved to the Google Sheet.\n\nProduct: ' + d.product +
+                      '\nQC No.: ' + d.qcNo + '\n\nOpen the Details tab to see everything.');
+        renderDetails();
+      } catch (err) {
+        showMsg('err', 'Could not save. Check the internet connection and scan again.\n\n' + err.message);
+      }
+    }
+
+    /* ---- PHOTO FALLBACK ---- */
+    $('photoBtn').addEventListener('click', () => $('photoInput').click());
+    $('photoInput').addEventListener('change', e => {
+      const file = e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      stopScan();
+     
