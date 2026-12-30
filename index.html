@@ -251,4 +251,308 @@
       $('loginScreen').hidden = false;
       $('modeScreen').hidden = true;
       $('scanScreen').hidden = true;
-      $('serialScreen').hidden = true
+      $('serialScreen').hidden = true;
+      $('detailsScreen').hidden = true;
+      $('bottomNav').hidden = true;
+      $('userBox').hidden = true;
+      document.body.classList.remove('in');
+      stopScan();
+    }
+
+    function showModeScreen() {
+      const user = getUser();
+      if (!user) { showLoginOnly(); return; }
+      $('loginScreen').hidden = true;
+      $('modeScreen').hidden = false;
+      $('scanScreen').hidden = true;
+      $('serialScreen').hidden = true;
+      $('detailsScreen').hidden = true;
+      $('bottomNav').hidden = false;
+      $('userBox').hidden = false;
+      $('userName').textContent = user.name + ' (' + user.code + ')';
+      document.body.classList.add('in');
+      stopScan();
+    }
+
+    $('btnInward').addEventListener('click', () => chooseMode('Inward'));
+    $('btnOutward').addEventListener('click', () => chooseMode('Outward'));
+
+    function chooseMode(mode) {
+      currentMode = mode;
+      $('modeTag').textContent = mode;
+      $('serialModeTag').textContent = mode;
+      $('modeScreen').hidden = true;
+      $('detailsScreen').hidden = true;
+      $('serialScreen').hidden = true;
+      $('scanScreen').hidden = false;
+      startScan();
+    }
+
+    $('changeModeBtn').addEventListener('click', () => {
+      stopScan();
+      pendingScan = null;
+      showModeScreen();
+    });
+
+    $('signOut').addEventListener('click', () => {
+      setUser(null);
+      stopScan();
+      pendingScan = null;
+      $('empCode').value = '';
+      $('empPass').value = '';
+      $('loginBtn').disabled = false; $('loginBtn').textContent = 'Sign in';
+      $('loginError').textContent = '';
+      showLoginOnly();
+    });
+
+    /* CAMERA */
+    async function startScan() {
+      if (!getUser()) return;
+      hideMsg(); busy = false;
+      $('scanAgain').hidden = true;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } }, audio: false });
+        video.srcObject = stream;
+        await video.play();
+        scanning = true;
+        requestAnimationFrame(tick);
+      } catch (err) {
+        showMsg('err', 'Camera could not start. Allow camera access in the browser, or use "Take a photo of the QR code instead".');
+        $('scanAgain').hidden = false;
+      }
+    }
+    function stopScan() {
+      scanning = false;
+      if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+      video.srcObject = null;
+    }
+    function tick() {
+      if (!scanning) return;
+      if (video.readyState === video.HAVE_ENOUGH_DATA && !busy) {
+        const w = video.videoWidth, h = video.videoHeight;
+        const scale = Math.min(1, 640 / Math.max(w, h));
+        work.width = Math.round(w * scale); work.height = Math.round(h * scale);
+        const ctx = work.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(video, 0, 0, work.width, work.height);
+        const img = ctx.getImageData(0, 0, work.width, work.height);
+        const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+        if (code && code.data) { handleCode(code.data); return; }
+      }
+      requestAnimationFrame(tick);
+    }
+
+    /* AFTER SCAN -> SERIAL / OA SCREEN */
+    function handleCode(text) {
+      busy = true;
+      stopScan();
+
+      const user = getUser();
+      if (!user) { showLoginOnly(); return; }
+
+      const d = parseQr(text);
+      if (!d.product || !d.qcNo) {
+        $('scanAgain').hidden = false;
+        showMsg('err', 'This is not a QC QR code (Product / QC No. not found in it).\n\nThe camera read this from the code:\n' + text);
+        return;
+      }
+
+      pendingScan = d;
+      $('sProduct').textContent = d.product || '';
+      $('sModel').textContent   = d.model || '';
+      $('sQcNo').textContent    = d.qcNo || '';
+      $('sSpec').textContent    = d.spec || '';
+
+      // Update labels based on mode
+      if (currentMode === 'Outward') {
+        $('refTitle').textContent = 'Enter OA No.';
+        $('refHint').textContent  = 'QR scanned. Confirm the details and enter the OA No.';
+        $('refLabel').textContent = 'OA No.';
+        $('serialInput').placeholder = 'e.g. OA-1234';
+      } else {
+        $('refTitle').textContent = 'Enter Serial No.';
+        $('refHint').textContent  = 'QR scanned. Confirm the details and enter the machine Serial No.';
+        $('refLabel').textContent = 'Serial No.';
+        $('serialInput').placeholder = 'e.g. CDD2500150626314';
+      }
+
+      $('serialInput').value = '';
+      $('serialError').textContent = '';
+      $('submitSerialBtn').disabled = false;
+      $('submitSerialBtn').textContent = 'Submit Details';
+      $('serialModeTag').textContent = currentMode;
+
+      $('scanScreen').hidden = true;
+      $('detailsScreen').hidden = true;
+      $('serialScreen').hidden = false;
+      setTimeout(() => $('serialInput').focus(), 150);
+    }
+
+    /* SUBMIT DETAILS */
+    async function submitSerial() {
+      if (!pendingScan) return;
+      const refValue = $('serialInput').value.trim();
+      if (!refValue) {
+        $('serialError').textContent = currentMode === 'Outward'
+          ? 'Please enter the OA No.'
+          : 'Please enter the Serial No.';
+        $('serialInput').focus();
+        return;
+      }
+
+      const user = getUser();
+      if (!user || !user.code) { showLoginOnly(); return; }
+
+      $('serialError').textContent = '';
+      const btn = $('submitSerialBtn');
+      btn.disabled = true; btn.textContent = 'Submitting...';
+
+      const payload = {
+        action: 'scan',
+        code: user.code,
+        type: currentMode,
+        id: pendingScan.id || '',
+        product: pendingScan.product || '',
+        model: pendingScan.model || '',
+        qcNo: pendingScan.qcNo || '',
+        spec: pendingScan.spec || '',
+        serialNo: currentMode === 'Inward' ? refValue : '',
+        oaNo:     currentMode === 'Outward' ? refValue : ''
+      };
+
+      try {
+        const res = await fetch(SAVE_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+        const raw = await res.text();
+        let out;
+        try { out = JSON.parse(raw); } catch (e) { throw new Error('Server replied: ' + raw.slice(0, 200)); }
+        if (!out.ok) throw new Error(out.error || 'Saving failed');
+
+        addHistory({
+          ...payload,
+          refNo: refValue,
+          scannedBy: user.name + ' (' + user.code + ')',
+          time: new Date().toLocaleString('en-IN')
+        });
+
+        pendingScan = null;
+        $('serialScreen').hidden = true;
+        $('scanScreen').hidden = false;
+        const refLabel = currentMode === 'Outward' ? 'OA No.' : 'Serial No.';
+        showMsg('ok', 'Saved to the Google Sheet (' + currentMode + ').\n\nProduct: ' + payload.product +
+                      '\nQC No.: ' + payload.qcNo +
+                      '\n' + refLabel + ': ' + refValue +
+                      '\n\nOpen the Details tab to see everything.');
+        $('scanAgain').hidden = false;
+        renderDetails();
+      } catch (err) {
+        btn.disabled = false; btn.textContent = 'Submit Details';
+        $('serialError').textContent = 'Could not save: ' + (err.message || String(err));
+      }
+    }
+    $('submitSerialBtn').addEventListener('click', submitSerial);
+    $('serialInput').addEventListener('keydown', e => { if (e.key === 'Enter') submitSerial(); });
+
+    $('cancelSerialBtn').addEventListener('click', () => {
+      pendingScan = null;
+      $('serialScreen').hidden = true;
+      $('scanScreen').hidden = false;
+      $('scanAgain').hidden = true;
+      startScan();
+    });
+
+    /* PHOTO */
+    $('photoBtn').addEventListener('click', () => $('photoInput').click());
+    $('photoInput').addEventListener('change', e => {
+      const file = e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      stopScan();
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, 1400 / Math.max(img.width, img.height));
+        work.width = Math.round(img.width * scale); work.height = Math.round(img.height * scale);
+        const ctx = work.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0, work.width, work.height);
+        const data = ctx.getImageData(0, 0, work.width, work.height);
+        const code = jsQR(data.data, data.width, data.height, { inversionAttempts: 'attemptBoth' });
+        URL.revokeObjectURL(img.src);
+        if (code && code.data) handleCode(code.data);
+        else { $('scanAgain').hidden = false;
+               showMsg('err', 'No QR code found in the photo. Move closer, keep it flat and well lit, then try again.'); }
+      };
+      img.src = URL.createObjectURL(file);
+    });
+    $('scanAgain').addEventListener('click', startScan);
+
+    /* DETAILS */
+    function esc(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; }
+    function renderDetails() {
+      const h = getHistory();
+      if (!h.length) {
+        $('lastCard').innerHTML = '<div class="card empty">No scans yet. Scan a QR code first.</div>';
+        $('recent').innerHTML = '';
+        return;
+      }
+      const r = h[0];
+      const refLabel = (r.type === 'Outward') ? 'OA No.' : 'Serial No.';
+      $('lastCard').innerHTML = '<div class="card">' +
+        '<div class="row"><b>Type</b><span>' + esc(r.type || '') + '</span></div>' +
+        '<div class="row"><b>Product</b><span>' + esc(r.product) + '</span></div>' +
+        '<div class="row"><b>Model</b><span>' + esc(r.model) + '</span></div>' +
+        '<div class="row"><b>QC No.</b><span>' + esc(r.qcNo) + '</span></div>' +
+        '<div class="row"><b>Spec</b><span>' + esc(r.spec) + '</span></div>' +
+        '<div class="row"><b>' + refLabel + '</b><span>' + esc(r.refNo || '') + '</span></div>' +
+        '<div class="row"><b>ID</b><span>' + esc(r.id) + '</span></div>' +
+        '<div class="row"><b>Scanned By</b><span>' + esc(r.scannedBy) + '</span></div>' +
+        '<div class="row"><b>Time</b><span>' + esc(r.time) + '</span></div>' +
+        '</div>';
+      $('recent').innerHTML = h.length > 1
+        ? '<h3>Earlier scans on this phone</h3>' + h.slice(1).map(x => {
+            const lbl = (x.type === 'Outward') ? 'OA No.' : 'Serial No.';
+            return '<div class="item"><b>' + esc(x.type || '') + ' · ' + esc(x.product) + '</b> · ' + esc(x.qcNo) +
+                   ' · ' + lbl + ': ' + esc(x.refNo || '') +
+                   '<small>' + esc(x.model) + ' · ' + esc(x.time) + '</small></div>';
+          }).join('')
+        : '';
+    }
+
+    /* TABS */
+    function showTab(name) {
+      const scan = name === 'scan';
+      $('tabScan').classList.toggle('active', scan);
+      $('tabDetails').classList.toggle('active', !scan);
+      if (scan) {
+        if (!currentMode || currentMode === '') {
+          showModeScreen();
+        } else {
+          $('detailsScreen').hidden = true;
+          $('serialScreen').hidden = true;
+          $('modeScreen').hidden = true;
+          $('scanScreen').hidden = false;
+          startScan();
+        }
+      } else {
+        stopScan();
+        $('modeScreen').hidden = true;
+        $('scanScreen').hidden = true;
+        $('serialScreen').hidden = true;
+        $('detailsScreen').hidden = false;
+        renderDetails();
+      }
+    }
+    $('tabScan').addEventListener('click', () => showTab('scan'));
+    $('tabDetails').addEventListener('click', () => showTab('details'));
+
+    /* START */
+    if (getUser()) {
+      showModeScreen();
+    } else {
+      showLoginOnly();
+    }
+  </script>
+</body>
+</html>
