@@ -65,6 +65,11 @@
     .mode-btn:active { transform:scale(.98); }
     .mode-tag { display:inline-block; padding:2px 10px; border-radius:20px; font-size:12px;
                 font-weight:700; background:#e8f1fb; color:#0b6aa5; margin-bottom:6px; }
+    .auth-tabs { display:flex; gap:8px; margin-bottom:14px; }
+    .auth-tabs button { flex:1; padding:10px; font-size:14px; font-weight:700;
+                        border:1.5px solid #d1d5db; background:#f9fafb; color:#374151;
+                        border-radius:8px; margin-top:0; cursor:pointer; }
+    .auth-tabs button.active { background:var(--red); border-color:var(--red); color:#fff; }
     nav { position:fixed; left:0; right:0; bottom:0; background:#fff; display:flex;
           border-top:1px solid #e2e8f0; height:70px; }
     nav button { flex:1; margin:0; border:0; border-radius:0; background:#fff; color:#64748b;
@@ -86,19 +91,43 @@
   </header>
 
   <main>
+    <!-- LOGIN / REGISTER SCREEN -->
     <section id="loginScreen">
-      <h2>Sign in</h2>
-      <p class="hint">Enter your approved Employee Code and Password to continue.</p>
+      <h2>QC Scanner</h2>
+      <p class="hint">Sign in with your approved Employee Code, or register a new account.</p>
+
       <div class="card">
-        <label>Employee Code</label>
-        <input type="text" id="empCode" placeholder="e.g. EC172" autocomplete="off">
-        <label>Password</label>
-        <input type="password" id="empPass" placeholder="Enter password" autocomplete="off">
-        <button class="primary" id="loginBtn" type="button">Sign in</button>
-        <p id="loginError" style="color:#b91c1c;margin:10px 0 0;font-size:14px;"></p>
+        <div class="auth-tabs">
+          <button id="tabLogin" class="active" type="button" onclick="showAuthTab('login')">Sign In</button>
+          <button id="tabRegister" type="button" onclick="showAuthTab('register')">Register</button>
+        </div>
+
+        <!-- Login -->
+        <div id="loginForm">
+          <label>Employee Code</label>
+          <input type="text" id="empCode" placeholder="e.g. EC172" autocomplete="off">
+          <label>Password</label>
+          <input type="password" id="empPass" placeholder="Enter password" autocomplete="off">
+          <button class="primary" id="loginBtn" type="button">Sign in</button>
+          <p id="loginError" style="color:#b91c1c;margin:10px 0 0;font-size:14px;"></p>
+        </div>
+
+        <!-- Register -->
+        <div id="registerForm" hidden>
+          <label>Employee Code</label>
+          <input type="text" id="regCode" placeholder="e.g. EC173" autocomplete="off">
+          <label>Full Name</label>
+          <input type="text" id="regName" placeholder="Your full name" autocomplete="off">
+          <label>Password</label>
+          <input type="password" id="regPass" placeholder="Minimum 4 characters" autocomplete="off">
+          <button class="primary" id="regBtn" type="button">Create Account</button>
+          <p id="regError" style="color:#b91c1c;margin:10px 0 0;font-size:14px;"></p>
+          <p id="regSuccess" style="color:#15803d;margin:10px 0 0;font-size:14px;"></p>
+        </div>
       </div>
     </section>
 
+    <!-- MODE SELECTION -->
     <section id="modeScreen" hidden>
       <h2>Choose Mode</h2>
       <p class="hint">Select whether this scan is an Inward or Outward entry.</p>
@@ -120,10 +149,11 @@
       </div>
     </section>
 
+    <!-- SCAN -->
     <section id="scanScreen" hidden>
       <span class="mode-tag" id="modeTag">Inward</span>
       <h2>Scan QR code</h2>
-      <p class="hint">Point the camera at the QR code. After scanning, confirm the details to save.</p>
+      <p class="hint">Point the camera at the QR code. After scanning, enter the Serial No. / OA No.</p>
       <div class="camera">
         <video id="video" playsinline muted></video>
         <div class="frame"></div>
@@ -135,6 +165,7 @@
       <input type="file" id="photoInput" accept="image/*" capture="environment" hidden>
     </section>
 
+    <!-- SERIAL / OA NO INPUT -->
     <section id="serialScreen" hidden>
       <span class="mode-tag" id="serialModeTag">Inward</span>
       <h2 id="refTitle">Enter Serial No.</h2>
@@ -152,6 +183,7 @@
       </div>
     </section>
 
+    <!-- DETAILS -->
     <section id="detailsScreen" hidden>
       <h2>Details</h2>
       <div id="lastCard"></div>
@@ -212,7 +244,21 @@
     }
     function hideMsg() { $('msg').hidden = true; }
 
-    /* LOGIN */
+    /* ---- AUTH TABS ---- */
+    function showAuthTab(tab) {
+      const isLogin = tab === 'login';
+      $('tabLogin').classList.toggle('active', isLogin);
+      $('tabRegister').classList.toggle('active', !isLogin);
+      $('loginForm').hidden = !isLogin;
+      $('registerForm').hidden = isLogin;
+      $('loginError').textContent = '';
+      $('regError').textContent = '';
+      $('regSuccess').textContent = '';
+    }
+    $('tabLogin').addEventListener('click', () => showAuthTab('login'));
+    $('tabRegister').addEventListener('click', () => showAuthTab('register'));
+
+    /* ---- LOGIN ---- */
     async function doLogin() {
       const code = $('empCode').value.trim().toUpperCase();
       const password = $('empPass').value.trim();
@@ -247,6 +293,48 @@
     $('loginBtn').addEventListener('click', doLogin);
     $('empPass').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 
+    /* ---- REGISTER ---- */
+    async function doRegister() {
+      const code = $('regCode').value.trim().toUpperCase();
+      const name = $('regName').value.trim();
+      const password = $('regPass').value.trim();
+      const errEl = $('regError');
+      const okEl  = $('regSuccess');
+
+      if (!code || !name || !password) {
+        errEl.textContent = 'Please fill in all fields.';
+        return;
+      }
+      errEl.textContent = '';
+      okEl.textContent = '';
+      const btn = $('regBtn');
+      btn.disabled = true; btn.textContent = 'Registering...';
+
+      try {
+        const res = await fetch(SAVE_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: 'register', code: code, name: name, password: password })
+        });
+        const raw = await res.text();
+        let out;
+        try { out = JSON.parse(raw); } catch (e) { throw new Error('Server replied: ' + raw.slice(0, 200)); }
+        if (!out.ok) throw new Error(out.error || 'Registration failed');
+
+        btn.disabled = false; btn.textContent = 'Create Account';
+        okEl.textContent = 'Registered successfully. Your account is pending admin approval. You will be able to sign in once approved.';
+        $('regCode').value = '';
+        $('regName').value = '';
+        $('regPass').value = '';
+      } catch (err) {
+        btn.disabled = false; btn.textContent = 'Create Account';
+        errEl.textContent = 'Error: ' + (err.message || String(err));
+      }
+    }
+    $('regBtn').addEventListener('click', doRegister);
+    $('regPass').addEventListener('keydown', e => { if (e.key === 'Enter') doRegister(); });
+
+    /* ---- SCREENS ---- */
     function showLoginOnly() {
       $('loginScreen').hidden = false;
       $('modeScreen').hidden = true;
@@ -257,6 +345,7 @@
       $('userBox').hidden = true;
       document.body.classList.remove('in');
       stopScan();
+      showAuthTab('login');
     }
 
     function showModeScreen() {
@@ -305,7 +394,7 @@
       showLoginOnly();
     });
 
-    /* CAMERA */
+    /* ---- CAMERA ---- */
     async function startScan() {
       if (!getUser()) return;
       hideMsg(); busy = false;
@@ -342,7 +431,7 @@
       requestAnimationFrame(tick);
     }
 
-    /* AFTER SCAN -> SERIAL / OA SCREEN */
+    /* ---- AFTER SCAN -> SERIAL / OA SCREEN ---- */
     function handleCode(text) {
       busy = true;
       stopScan();
@@ -363,7 +452,6 @@
       $('sQcNo').textContent    = d.qcNo || '';
       $('sSpec').textContent    = d.spec || '';
 
-      // Update labels based on mode
       if (currentMode === 'Outward') {
         $('refTitle').textContent = 'Enter OA No.';
         $('refHint').textContent  = 'QR scanned. Confirm the details and enter the OA No.';
@@ -388,7 +476,7 @@
       setTimeout(() => $('serialInput').focus(), 150);
     }
 
-    /* SUBMIT DETAILS */
+    /* ---- SUBMIT ---- */
     async function submitSerial() {
       if (!pendingScan) return;
       const refValue = $('serialInput').value.trim();
@@ -464,7 +552,7 @@
       startScan();
     });
 
-    /* PHOTO */
+    /* ---- PHOTO ---- */
     $('photoBtn').addEventListener('click', () => $('photoInput').click());
     $('photoInput').addEventListener('change', e => {
       const file = e.target.files[0];
@@ -488,7 +576,7 @@
     });
     $('scanAgain').addEventListener('click', startScan);
 
-    /* DETAILS */
+    /* ---- DETAILS ---- */
     function esc(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; }
     function renderDetails() {
       const h = getHistory();
@@ -520,7 +608,7 @@
         : '';
     }
 
-    /* TABS */
+    /* ---- TABS ---- */
     function showTab(name) {
       const scan = name === 'scan';
       $('tabScan').classList.toggle('active', scan);
@@ -547,7 +635,7 @@
     $('tabScan').addEventListener('click', () => showTab('scan'));
     $('tabDetails').addEventListener('click', () => showTab('details'));
 
-    /* START */
+    /* ---- START ---- */
     if (getUser()) {
       showModeScreen();
     } else {
